@@ -32,9 +32,10 @@ local function buildNames()
     local ids = lists[kind]
     local bucket = { ids = {}, lower = {}, n = 0 }
     I.names[kind] = bucket
+    local renamed = kind == "item" and ns.db and ns.db.itemNames or {}   -- Forever's names the game gave (Core/Data.lua)
     for i = 1, #ids do
       local id = ids[i]
-      local name = entity.Get(id, "name")
+      local name = renamed[id] or entity.Get(id, "name")
       if type(name) == "string" and name ~= "" and not skipName(name) then
         local n = bucket.n + 1
         bucket.n = n
@@ -54,6 +55,16 @@ local function buildNames()
     end
   end
   I.progress = 1
+end
+
+-- a name learned after the index was built (an item the game renamed): found by it from now on
+function I.AddName(kind, id, name)
+  local bucket = I.names[kind]
+  if not bucket or type(name) ~= "string" or name == "" then return end
+  local n = bucket.n + 1
+  bucket.n = n
+  bucket.ids[n] = id
+  bucket.lower[n] = strlower(name)
 end
 
 function I.Build()
@@ -141,6 +152,13 @@ function I.Search(query, filter)
     if a.name ~= b.name then return a.name < b.name end
     return a.id < b.id
   end)
+  -- a renamed item can match by both names (I.AddName): its best match only
+  local seen, kept = {}, {}
+  for _, r in ipairs(out) do
+    local key = r.kind .. r.id
+    if not seen[key] then seen[key] = true; kept[#kept + 1] = r end
+  end
+  out = kept
   for i = #out, MAX_RESULTS + 1, -1 do out[i] = nil end
   return out, counts
 end

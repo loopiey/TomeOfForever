@@ -36,14 +36,43 @@ function D.Get(kind, id, field)
   return e.Get(id, field)
 end
 
+-- the game's name for an item it has loaded (the server's, so current: Forever renames items), else nil
+local function liveName(id)
+  local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
+  if type(name) == "string" and name ~= "" and ns.Util.Readable(name) then return name end
+end
+
+-- Items: the game's name first, then one it gave before (ns.db.itemNames: where it differs from QuestieDB's, kept
+-- across sessions), then QuestieDB's. QuestieDB's names are Classic's; the game has Forever's.
 function D.Name(kind, id)
-  local name = D.Get(kind, id, "name")
-  if kind == "item" and (type(name) ~= "string" or name == "") then
-    name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id) or ns.Util.GetItemInfo(id)
+  if kind == "item" and type(id) == "number" then
+    local name = liveName(id) or (ns.db and ns.db.itemNames and ns.db.itemNames[id]) or D.Get(kind, id, "name")
+    if type(name) ~= "string" or name == "" then name = ns.Util.GetItemInfo(id) end
+    if type(name) ~= "string" or name == "" then return nil end
+    return name
   end
+  local name = D.Get(kind, id, "name")
   if type(name) ~= "string" or name == "" then return nil end
   return name
 end
+
+-- An item the game loaded: when its name isn't QuestieDB's, keep it (search finds it by it from then on)
+ns.On("GET_ITEM_INFO_RECEIVED", function(_, id, ok)
+  if ok == false or type(id) ~= "number" or not ns.db then return end
+  local live = liveName(id)
+  if not live then return end
+  local old = D.Get("item", id, "name")
+  ns.db.itemNames = ns.db.itemNames or {}
+  local kept = ns.db.itemNames[id]
+  if type(old) == "string" and old ~= "" and live ~= old then
+    if kept ~= live then
+      ns.db.itemNames[id] = live
+      if ns.Index and ns.Index.AddName then ns.Index.AddName("item", id, live) end
+    end
+  elseif kept then
+    ns.db.itemNames[id] = nil   -- the same again (QuestieDB caught up)
+  end
+end)
 
 ---------------------------------------------------------------------------------------------------------------------
 -- Zones
