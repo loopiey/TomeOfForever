@@ -36,6 +36,7 @@ OUT = os.path.join(HERE, "..", "Data", "Recipes.lua")
 PROFESSIONS = {164, 165, 171, 185, 186, 197, 202, 333, 129, 40}
 CREATE_ITEM = 24
 LEARN_TRIGGER = "6"
+USE_TRIGGER = "0"
 GATHER_SUBCLASS = {"9": "herb", "7": "ore", "6": "skin", "12": "de"}   # Item.ClassID 7, by SubclassID
 SKIP_NAME_PARTS =("(OLD)", "DEPRECATED", "[DNT]", "[DND]", "Test ", "zzOLD", "QA ")
 # Forever's camp machines: spell focus ID -> the machine's itemID (Core/Recipes.lua R.MACHINES). The classic world
@@ -185,6 +186,29 @@ def main():
         if rec and m:
             rec["machine"] = m
 
+    # an enchant makes no item, but Forever has an "Enchant ..." item for each whose use spell is the recipe: that item
+    # stands for it (its page shows the reagents and the formula). The one named like the recipe, else the only one.
+    use_effect = {}
+    for r in rows(fetch("ItemEffect", b, fresh)):
+        spell = int(r["SpellID"] or 0)
+        if r["TriggerType"] == USE_TRIGGER and spell in recipes and "out" not in recipes[spell]:
+            use_effect[int(r["ID"])] = spell
+    users = defaultdict(set)
+    for r in rows(fetch("ItemXItemEffect", b, fresh)):
+        spell = use_effect.get(int(r["ItemEffectID"]))
+        if spell:
+            users[spell].add(int(r["ItemID"]))
+    if users:
+        item_names = {int(r["ID"]): r["Display_lang"] for r in rows(fetch("ItemSparse", b, fresh))
+                      if int(r["ID"]) in {i for s in users.values() for i in s}}
+        for spell, cands in users.items():
+            rec = recipes[spell]
+            named = [i for i in cands if item_names.get(i) == rec.get("name")]
+            pick = named[0] if len(named) == 1 else (next(iter(cands)) if len(cands) == 1 else None)
+            if pick and pick in item_names:
+                rec["out"] = (pick, 1)
+                rec["enchant"] = True
+
     # keep recipes that make an item from reagents, and not retired ones
     recipes = {
         s: r for s, r in recipes.items()
@@ -287,6 +311,8 @@ def write(build, skill_names, parent, recipes, by_item, buy, names, gather, n_te
                 parts.append(f"{key} = {r[key]}")
         parts.append("reagents = {" + ", ".join(f"{{{i}, {n}}}" for i, n in r["reagents"]) + "}")
         parts.append(f"out = {{{r['out'][0]}, {r['out'][1]}}}")
+        if r.get("enchant"):
+            parts.append("enchant = true")
         if r.get("teach"):
             parts.append("teach = {" + ", ".join(str(i) for i in r["teach"]) + "}")
         if r.get("name"):

@@ -453,7 +453,7 @@ local function updateRow(row, it, view)
     row.flabel:SetShown(it.label ~= nil)
     row.flabel:SetText(it.label or "")
     row.filter:ClearAllPoints()
-    row.filter:SetPoint("TOPLEFT", it.label and 220 or 20, -2)
+    row.filter:SetPoint("TOPLEFT", (it.label or it.indent) and 220 or 20, -2)
     row.filter:SetPoint("TOPRIGHT", -12, -2)
     local chips = row.filter.chips
     for i, opt in ipairs(it.options) do
@@ -582,11 +582,56 @@ local function wrap(text, width)
   return lines
 end
 
+-- A line of chips wider than the page goes on as many rows as it needs (a row is one height): measured as K.Chip
+-- sizes itself, its label (medium 12) and count (mono 11) with its padding, 6 between chips.
+local chipLabel, chipCount
+local function chipWidth(opt)
+  if not chipLabel then
+    chipLabel = UIParent:CreateFontString(nil, "BACKGROUND")
+    chipLabel:SetFontObject(T.Font("medium", 12))
+    chipLabel:Hide()
+    chipCount = UIParent:CreateFontString(nil, "BACKGROUND")
+    chipCount:SetFontObject(T.Font("mono", 11))
+    chipCount:Hide()
+  end
+  chipLabel:SetText(opt.label or "")
+  local w = chipLabel:GetUnboundedStringWidth() + 20
+  if opt.count then
+    chipCount:SetText(tostring(opt.count))
+    w = w + chipCount:GetUnboundedStringWidth() + 5
+  end
+  return math.ceil(w)
+end
+
+local function splitFilter(r, width)
+  local room = width - ((r.label or r.indent) and 200 or 0)
+  local lines, cur, x = {}, {}, 0
+  for _, opt in ipairs(r.options) do
+    local w = chipWidth(opt)
+    if #cur > 0 and x + w > room then lines[#lines + 1] = cur; cur, x = {}, 0 end
+    cur[#cur + 1] = opt
+    x = x + w + 6
+  end
+  if #cur > 0 then lines[#lines + 1] = cur end
+  if #lines <= 1 then return { r } end
+  local out = {}
+  for i, opts in ipairs(lines) do
+    local copy = {}
+    for k, v in pairs(r) do copy[k] = v end
+    copy.options = opts
+    if i > 1 then copy.indent, copy.label = r.label ~= nil or r.indent, nil end
+    out[#out + 1] = copy
+  end
+  return out
+end
+
 local function expandNotes(rows, width)
   local out = {}
   for _, r in ipairs(rows) do
     if r.type == "note" and r.text then
       for _, line in ipairs(wrap(r.text, width)) do out[#out + 1] = { type = "note", text = line, tone = r.tone } end
+    elseif r.type == "filter" and r.options then
+      for _, part in ipairs(splitFilter(r, width)) do out[#out + 1] = part end
     else
       out[#out + 1] = r
     end

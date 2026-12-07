@@ -121,17 +121,26 @@ local function sales()
   return ns.db.sales
 end
 
--- an item's ID from its name: your characters' items first (what you sell), then every item TOF knows
+local function nameIs(id, want)
+  local n = ns.Recipes.ItemName(id)
+  return type(n) == "string" and n:lower() == want
+end
+
+-- an item's ID from its name: the game's (an item it has seen, as an item you sold), your characters' items, the
+-- items with AH prices (what you sell is mostly scanned), then every item TOF knows
 local function idByName(name)
   local want = name:lower()
-  local R = ns.Recipes
+  local link = select(2, U.GetItemInfo(name))
+  local id = type(link) == "string" and U.Readable(link) and tonumber(link:match("item:(%d+)"))
+  if id then return id end
   for _, rec in pairs(ns.db and ns.db.inventory or {}) do
     for _, place in ipairs(inv().PLACES or {}) do
-      for id in pairs(rec[place] or {}) do
-        local n = R.ItemName(id)
-        if n and n:lower() == want then return id end
-      end
+      for i in pairs(rec[place] or {}) do if nameIs(i, want) then return i end end
     end
+  end
+  for _, m in pairs(ns.db and ns.db.prices and ns.db.prices.markets or {}) do
+    for i in pairs(m.today and m.today.items or {}) do if nameIs(i, want) then return i end end
+    for i in pairs(m.items or {}) do if nameIs(i, want) then return i end end
   end
   local bucket = ns.Index and ns.Index.names and ns.Index.names.item
   if bucket then
@@ -141,16 +150,48 @@ local function idByName(name)
   end
 end
 
+-- One mail read twice is one sale. Its time comes from the mail's days left, so it is the same to the second on each
+-- read; two sales of the same stack at the same price differ in it. The buyer may be missing on the first read (the
+-- game fills the invoice in once the mail is open): a sale without one matches either, and gets it.
+local SALE_SAME = 10   -- seconds
+local function sameSale(o, e)
+  return o.name == e.name and o.price == e.price and (o.n or 1) == (e.n or 1) and math.abs(o.at - e.at) <= SALE_SAME
+    and (o.buyer == nil or e.buyer == nil or o.buyer == e.buyer)
+end
+
 local function keepSale(e)
   local all = sales()
   for i = #all, math.max(1, #all - 500), -1 do
     local o = all[i]
-    if o.name == e.name and o.price == e.price and o.buyer == e.buyer and math.abs(o.at - e.at) <= SAME then return end
+    if sameSale(o, e) then
+      local changed = false
+      if not o.buyer and e.buyer then o.buyer, changed = e.buyer, true end
+      if not o.id and e.id then o.id, changed = e.id, true end
+      if changed then ns.Fire("PURCHASES_CHANGED") end
+      return
+    end
   end
   all[#all + 1] = e
   table.sort(all, function(a, b) return a.at < b.at end)
   while #all > KEEP do table.remove(all, 1) end
   ns.Fire("PURCHASES_CHANGED")
+end
+
+-- sales kept twice before this was so (the first read without the buyer): one, with the buyer
+local function mergeSales()
+  local all, out = sales(), {}
+  for _, e in ipairs(all) do
+    local dup
+    for j = math.max(1, #out - 20), #out do
+      if out[j] and sameSale(out[j], e) then dup = out[j] break end
+    end
+    if dup then
+      dup.buyer, dup.id = dup.buyer or e.buyer, dup.id or e.id
+    else
+      out[#out + 1] = e
+    end
+  end
+  ns.db.sales = out
 end
 
 -- how many sold: the invoice's count where this client gives one (a number after its boolean isTemp), else the
@@ -180,12 +221,22 @@ local function readSale(i, now)
     who = inv().me })
 end
 
--- newest first; market: only that auction house's
+-- newest first; market: only that auction house's. A sale whose item wasn't found by name is looked for again (once
+-- a session per name: the game may know it by now).
+local tried = {}
 function MB.Sales(market)
   local out = {}
   local all = ns.db and ns.db.sales or {}
   for i = #all, 1, -1 do
     local e = all[i]
+    if not e.id and e.name and not tried[e.name] then
+      local id = idByName(e.name)
+      if id then
+        for _, o in ipairs(all) do if o.name == e.name and not o.id then o.id = id end end
+      else
+        tried[e.name] = true
+      end
+    end
     if not market or e.market == nil or e.market == market then out[#out + 1] = e end
   end
   return out
@@ -340,6 +391,7 @@ function MB.Incoming(rec)
 end
 
 ns.Listen("LOADED", function()
+  if ns.db.sales then mergeSales() end
   -- sent mail comes back after 30 days: drop what is that old
   local cutoff = time() - MAIL_DAYS * 86400
   for _, rec in pairs(ns.db.inventory or {}) do
