@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Tome of Forever
 ## Notes: Search items, NPCs, objects and quests: where they drop, who sells them, what they are crafted from, and a ready answer for chat. /db
-## Version: 1.2.0
+## Version: 1.3.0
 ## Author: loopiey
 ## Dependencies: QuestieDB
 ## OptionalDeps: Auctionator, Syndicator, BiSFinder
