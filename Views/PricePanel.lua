@@ -163,7 +163,8 @@ function PP.Create(parent)
   local canLine = chart.CreateLine ~= nil
 
   local function hideAll()
-    for _, pool in ipairs({ bars, dots, joins, hits }) do for _, o in ipairs(pool) do o:Hide() end end
+    -- pairs, not ipairs: joins starts at [2] (the first point has nothing to join), so ipairs hid no line
+    for _, pool in ipairs({ bars, dots, joins, hits }) do for _, o in pairs(pool) do o:Hide() end end
     avgLineTex:Hide(); avgText:Hide(); hiText:Hide(); loText:Hide(); emptyText:Hide()
   end
 

@@ -264,6 +264,31 @@ local function craftCost(rec)
   return total / math.max(rec.out[2], 1)
 end
 
+-- someone with the profession, for "Mira is an alchemist"
+local CRAFTER_IS = { [171] = "is an alchemist", [164] = "is a blacksmith", [165] = "is a leatherworker",
+  [197] = "is a tailor", [202] = "is an engineer", [333] = "is an enchanter", [185] = "is a cook",
+  [186] = "is a miner", [129] = "has First Aid", [40] = "has Poisons" }
+
+-- Someone else who can make this recipe: a TOF crafter who said they know it ("Mira crafts it"), else one of your
+-- characters, else a crafter heard from, with the profession at the recipe's skill ("Mira is an alchemist"). nil
+-- when there is nobody.
+local function whoCrafts(rid, rec)
+  local CR, INV = ns.Crafting, ns.Inventory
+  local list = (CR and CR.CraftersFor) and CR.CraftersFor(rid) or {}
+  if list[1] then return list[1].name .. " crafts it" .. (#list > 1 and (" (+" .. (#list - 1) .. ")") or "") end
+  local need = rec.rank or 1
+  local is = CRAFTER_IS[rec.skill] or ("has " .. (R.SkillName(rec.skill) or "it"))
+  for _, c in ipairs((INV and INV.Characters) and INV.Characters() or {}) do
+    local s = c.key ~= INV.me and c.record.skills and c.record.skills[rec.skill]
+    if s and (s[1] or 0) >= need then return c.name .. " " .. is end
+  end
+  for _, c in ipairs((CR and CR.Crafters) and CR.Crafters() or {}) do
+    local r = c.profs and c.profs[rec.skill]
+    if r and r >= need then return c.name .. " " .. is end
+  end
+  return nil
+end
+
 -- Do you craft this reagent, or get it another way? craft, why
 function PL.CraftChoice(item, rid)
   if not rid or R.CraftIsSecondary(item) then return false, nil end
@@ -274,9 +299,12 @@ function PL.CraftChoice(item, rid)
     if price and cost and price < cost then return false, "cheaper than its reagents" end
     return true, "you know it"
   end
-  if R.Scanned(rec.skill) then return false, "you don't know this recipe" end
+  if R.Scanned(rec.skill) then
+    local who = whoCrafts(rid, rec)
+    return false, "you don't know this recipe" .. (who and (" · " .. who) or "")
+  end
   if PL.HasSkill(skill) then return true, "open " .. skill .. " once to check you know it" end
-  return false, "you don't have " .. skill
+  return false, whoCrafts(rid, rec) or ("you don't have " .. skill)
 end
 
 ---------------------------------------------------------------------------------------------------------------------
@@ -297,6 +325,26 @@ end
 ---------------------------------------------------------------------------------------------------------------------
 -- The plan
 ---------------------------------------------------------------------------------------------------------------------
+-- "14 days", "5 h", "today"
+local function span(s)
+  if s <= 0 then return "today" end
+  if s >= 86400 then
+    local d = math.floor(s / 86400 + 0.5)
+    return d == 1 and "1 day" or (d .. " days")
+  end
+  return math.ceil(s / 3600) .. " h"
+end
+
+-- A cooldown recipe's crafts for this character: the wait for its running cooldown, then one craft per cooldown.
+-- "8 crafts · 14 days (one every 2 days)"
+local function cooldownTime(rid, cd, crafts)
+  local inv = ns.Inventory and ns.Inventory.Get()
+  local at = inv and inv.cooldowns and inv.cooldowns[rid]
+  local wait = at and math.max(0, at - time()) or 0
+  if crafts <= 1 then return wait > 0 and ("ready in " .. span(wait)) or "ready now" end
+  return ("%d crafts · %s (one every %s)"):format(crafts, span(wait + (crafts - 1) * cd), span(cd))
+end
+
 local function reagentSummary(rec, crafts)
   local main
   for _, r in ipairs(rec.reagents) do if not main or r[2] > main[2] then main = r end end
@@ -436,14 +484,18 @@ function PL.Build()
       local d = decisions[r.item]
       local rec = R.Get(r.recipe)
       r.group, r.skill = "craft", R.SkillName(rec.skill)
-      local parts = { d and d.why or "craft it" }
+      local why = d and d.why or "craft it"
+      local parts = {}
       if r.machineFor then
         local mrec = R.Get(r.machineFor)
-        table.insert(parts, 1, "needed to craft " .. ((mrec and mrec.name) or "it"))
+        parts[1] = "needed to craft " .. ((mrec and mrec.name) or "it")
       end
-      if rec.cd and r.crafts > 1 then
-        parts[#parts + 1] = ("cooldown: plan %d crafts"):format(r.crafts)
+      if rec.cd and r.crafts > 0 then
+        -- a cooldown craft you know: how long it takes says more than "you know it"
+        if why ~= "you know it" then parts[#parts + 1] = why end
+        parts[#parts + 1] = cooldownTime(r.recipe, rec.cd, r.crafts)
       else
+        parts[#parts + 1] = why
         parts[#parts + 1] = reagentSummary(rec, r.crafts)
       end
       r.why = table.concat(parts, " · ")

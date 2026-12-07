@@ -194,20 +194,22 @@ local function fromTooltip(rid)
   end
 end
 
--- the machine this recipe needs (its itemID), or nil (none, or not known)
+-- the machine this recipe needs (its itemID), or nil (none, or not known). What you set on the item page wins,
+-- then the recipe data (the game's tables: rec.machine), then what the game showed.
 function R.Machine(rid)
   if not (rid and ns.db) then return nil end
   local rec = R.Get(rid)
   if not (rec and R.MACHINES[rec.skill]) then return nil end
-  if machines()[rid] == nil then fromTooltip(rid) end
+  local set = machines()[rid]
+  if set == nil and rec.machine then return rec.machine end
+  if set == nil then fromTooltip(rid) end
   return machines()[rid] or nil
 end
 
 -- the machine's itemID as a string, "none" (you said so) or "unknown"
 function R.MachineState(rid)
-  R.Machine(rid)
-  local m = ns.db and machines()[rid]
-  if m == false then return "none" end
+  local m = R.Machine(rid)
+  if ns.db and machines()[rid] == false then return "none" end
   return m and tostring(m) or "unknown"
 end
 

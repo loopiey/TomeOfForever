@@ -608,7 +608,12 @@ end
 ---------------------------------------------------------------------------------------------------------------------
 local MASK_ROUND = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 local ICONS = ns.PATH .. "Media\\Icons\\"
-local ICON_SHAPES = { dot = 0.46, skull = 0.74, bag = 0.74 }   -- size, part of the box
+local ICON_SHAPES = { dot = 0.46, skull = 0.8, bag = 0.74 }   -- size, part of the box
+-- a dot inside a ring fills it to the ring's inner edge (ring.tga's hole is 44 of its 64 px, dot.tga 58 of 64)
+local DOT_IN_RING = 0.68
+-- a boss: the game's own raid-marker skull, tinted with the boss color (false: the marker's own white)
+local GAME_SKULL = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_8"
+local SKULL_TINT = true
 local SILVER = { 0.8, 0.82, 0.87 }
 -- what goes over a shape, in its own color: rings around a mob's dot, the rope on a vendor's bag
 local OVERLAYS = {
@@ -679,11 +684,17 @@ function K.IconBox(parent, size)
     end
     if ICON_SHAPES[shape] then
       local k = ICON_SHAPES[shape]
-      self.shape:SetTexture(ICONS .. shape)
-      self.shape:SetVertexColor(c[1], c[2], c[3])
+      local o = ring and OVERLAYS[ring]
+      if shape == "dot" and o and o.tex == "ring" then k = DOT_IN_RING end
+      if shape == "skull" then
+        self.shape:SetTexture(GAME_SKULL)
+        if SKULL_TINT then self.shape:SetVertexColor(c[1], c[2], c[3]) end
+      else
+        self.shape:SetTexture(ICONS .. shape)
+        self.shape:SetVertexColor(c[1], c[2], c[3])
+      end
       self.shape:SetSize(s * k, s * k)
       self.shape:Show()
-      local o = ring and OVERLAYS[ring]
       if o then
         self.ring:SetTexture(ICONS .. o.tex)
         self.ring:SetVertexColor(o.color[1], o.color[2], o.color[3])

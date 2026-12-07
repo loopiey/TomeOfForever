@@ -24,7 +24,7 @@ Open it with `/db` or the minimap button.
 
 Mobs in the split dungeons name their wing: Dire Maul East, West or North, Lower or Upper Blackrock Spire, Stratholme Live or Undead, Maraudon Orange, Purple or Inner (from the CMaNGOS database's spawn positions, see `tools/gen_wings.py`).
 
-In the lists, a mob is a dot (red if hostile, green if friendly) with a gold ring when it is elite and a silver one when it is rare; a skull marks a boss, a blue bag a vendor, a profession's icon its trainer. Alliance and Horde tags show their banner and color.
+In the lists, a mob is a dot (red if hostile, green if friendly) with a gold ring when it is elite and a silver one when it is rare; the game's raid-marker skull, in red, marks a boss, a blue bag a vendor, a profession's icon its trainer. Alliance and Horde tags show their banner and color.
 
 NPC pages show where the NPC stands, what it drops (with chances) or sells, and its quests. Quest pages show where the quest starts and ends, its objectives, its rewards and the quest chain. Click any row to keep going; Back takes you back. Click a list's heading (*Sold by*, *Reagent for*...) to fold it; it stays folded on every page until you click it again.
 

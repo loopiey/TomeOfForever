@@ -6,8 +6,8 @@
 Media/Pins, the world map: circle.tga is a small dot with a thick dark ring (41% of the texture) and halo.tga the
 flat light disk drawn behind it, untinted (the look of Questie's pfQuest-style nodes); quest.tga "!" and questEnd.tga "?" quest marks; area.tga a soft patch for the "areas" style (many run
 together into a region); glow.tga the soft ring shown on hover.
-Media/Icons, the lists: dot.tga (a mob), ring.tga (around the dot: gold for elite, silver for rare), skull.tga (a
-boss), bag.tga (a vendor) with bagTie.tga, its rope, drawn over it in another color.
+Media/Icons, the lists: dot.tga (a mob), ring.tga (around the dot: gold for elite, silver for rare; the dot then
+fills the ring's hole), bag.tga (a vendor) with bagTie.tga, its rope, drawn over it in another color.
 All white with a dark outline: the game tints the white with SetVertexColor and the outline stays dark.
 Needs Pillow. Not shipped with the addon.
 """
@@ -115,21 +115,6 @@ def outlined(mask, holes=None):
     if holes is not None:
         img.paste(Image.new("RGBA", (S, S), EDGE), (0, 0), holes)
     return img
-
-
-def skull():
-    mask = Image.new("L", (S, S), 0)
-    d = ImageDraw.Draw(mask)
-    d.ellipse([S * 0.17, S * 0.08, S * 0.83, S * 0.68], fill=255)            # cranium
-    d.rounded_rectangle([S * 0.31, S * 0.52, S * 0.69, S * 0.90], radius=S * 0.07, fill=255)   # jaw
-    holes = Image.new("L", (S, S), 0)
-    h = ImageDraw.Draw(holes)
-    h.ellipse([S * 0.27, S * 0.34, S * 0.46, S * 0.54], fill=255)            # eyes
-    h.ellipse([S * 0.54, S * 0.34, S * 0.73, S * 0.54], fill=255)
-    h.polygon([(S * 0.5, S * 0.56), (S * 0.45, S * 0.66), (S * 0.55, S * 0.66)], fill=255)   # nose
-    for x in (0.43, 0.5, 0.57):                                               # teeth
-        h.line([(S * x, S * 0.74), (S * x, S * 0.90)], fill=255, width=int(S * 0.035))
-    return outlined(mask, holes)
 
 
 def bag():
@@ -249,12 +234,12 @@ def main():
     save(area(), "area")
     save(glow(), "glow")
     os.makedirs(ICONS, exist_ok=True)
-    for name, fn in (("dot", dot), ("ring", ring), ("skull", skull), ("bag", bag), ("bagTie", bag_tie),
+    for name, fn in (("dot", dot), ("ring", ring), ("bag", bag), ("bagTie", bag_tie),
                      ("sortUp", arrow), ("sortDown", lambda: arrow(True))):
         save(fn(), name, ICONS)
     # a preview sheet, tinted, for checking by eye (not shipped)
     colors = {"circle": (226, 86, 74), "area": (226, 86, 74), "quest": (224, 180, 76), "questEnd": (224, 180, 76),
-              "Icons/dot": (226, 86, 74), "Icons/ring": (224, 180, 76), "Icons/skull": (226, 86, 74),
+              "Icons/dot": (226, 86, 74), "Icons/ring": (224, 180, 76),
               "Icons/bag": (92, 150, 230)}
     sheet = Image.new("RGBA", (SIZE * len(colors) + 8 * (len(colors) + 1), SIZE + 16), (26, 33, 25, 255))
     for i, (name, c) in enumerate(colors.items()):
