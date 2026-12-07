@@ -998,7 +998,7 @@ local function bankPage(_, state)
   end
 
   rows[#rows + 1] = { type = "sorthead", sort = P.BankSort(), onSort = P.SetBankSort,
-    labels = { name = "NAME", detail = "TYPE", num = "AMOUNT" }, keys = { name = "name", detail = "type", num = "count" } }
+    labels = { lead = "AMOUNT", name = "NAME", detail = "TYPE" }, keys = { lead = "count", name = "name", detail = "type" } }
 
   -- this character's bags are a keypress away: other characters' only
   local mine = sel == INV.me
@@ -1034,8 +1034,8 @@ local function bankPage(_, state)
       note(rows, "Empty.")
     else
       for _, e in ipairs(list) do
-        local entry = itemEntry(e.id, nil, tostring(e.n)) or { type = "entry", kind = "item", id = e.id, num = tostring(e.n) }
-        entry.name, entry.liveName = e.name, true
+        local entry = itemEntry(e.id) or { type = "entry", kind = "item", id = e.id }
+        entry.name, entry.liveName, entry.lead = e.name, true, tostring(e.n)
         rows[#rows + 1] = entry
       end
     end
@@ -1200,8 +1200,8 @@ local function oneChar(rows, rec, page)
     for _, e in ipairs(coming) do
       local detail = "from " .. (e.from or "?") .. " · " .. INV.Ago(e.at)
       if e.id then
-        local entry = P.ItemEntry(e.id, nil, "x" .. e.n)
-        if entry then entry.detail = detail; rows[#rows + 1] = entry end
+        local entry = P.ItemEntry(e.id)
+        if entry then entry.detail, entry.lead = detail, tostring(e.n); rows[#rows + 1] = entry end
       else
         infoRow(rows, { name = "Money", icon = "Interface\\Icons\\INV_Misc_Coin_01", detail = detail,
           num = R.MoneyFull(e.money), wideNum = true })
@@ -1318,7 +1318,7 @@ end
 local PRICE_FILTERS = {
   { "all", "All" }, { "planner", "Planner" }, { "yours", "You have" },
   { "below", "Below average" }, { "above", "Above average" }, { "alerts", "Alerts" }, { "crafts", "Your crafts" },
-  { "bought", "Bought" },
+  { "bought", "Bought" }, { "sold", "Sold" },
 }
 
 -- a purchase as a row: what, how many at how much each, who bought it from whom, when
@@ -1453,7 +1453,7 @@ local function purchaseWho(e)
   return table.concat(bits, " · ")
 end
 
--- what you bought at this auction house: item, amount, each, total, date
+-- what you bought at this auction house: amount, item, each, total, who and from whom, date
 local function boughtRows(page, rows, market)
   local MB = ns.Mailbox
   local list = MB.Purchases(nil, market)
@@ -1466,8 +1466,8 @@ local function boughtRows(page, rows, market)
     return page
   end
   rows[#rows + 1] = { type = "sorthead", sort = P.BoughtSort(), onSort = P.SetBoughtSort,
-    labels = { name = "ITEM", detail = "BY · FROM", c1 = "AMOUNT", c2 = "EACH", c3 = "TOTAL", num = "DATE" },
-    keys = { name = "name", c1 = "n", c2 = "each", c3 = "paid", num = "at" } }
+    labels = { lead = "AMOUNT", name = "ITEM", c1 = "EACH", c2 = "TOTAL", c5 = "BY · FROM", num = "DATE" },
+    keys = { lead = "n", name = "name", c1 = "each", c2 = "paid", num = "at" } }
   local items = {}
   for _, e in ipairs(list) do
     local name = priceName(e.id)
@@ -1490,7 +1490,69 @@ local function boughtRows(page, rows, market)
   for _, x in ipairs(items) do
     local e = x.e
     rows[#rows + 1] = { type = "entry", kind = "item", id = e.id, name = x.name, liveName = not x.named,
-      detail = purchaseWho(e), c1 = tostring(e.n), c2 = R.Money(x.each), c3 = R.Money(e.paid), num = purchaseWhen(e.at) }
+      lead = tostring(e.n), c1 = R.Money(x.each), c2 = R.Money(e.paid), c5 = purchaseWho(e), num = purchaseWhen(e.at) }
+  end
+  return page
+end
+
+-- the Sold list's order: date, newest first, until a column is clicked
+function P.SoldSort()
+  ns.db.soldSort = ns.db.soldSort or { key = "at", desc = true }
+  return ns.db.soldSort
+end
+
+function P.SetSoldSort(key)
+  local s = P.SoldSort()
+  if s.key == key then s.desc = not s.desc else s.key, s.desc = key, key == "at" end
+end
+
+-- what you sold at this auction house (from its "Auction successful" mails): amount, item, each, total, what you got
+-- after the house's cut, who sold it to whom, date
+local function soldRows(page, rows, market)
+  local MB = ns.Mailbox
+  local list = MB.Sales(market)
+  local day = MB.Earned(time() - 86400, market)
+  local week = MB.Earned(time() - 7 * 86400, market)
+  local ever = MB.Earned(nil, market)
+  note(rows, ("Earned after the cut: last 24 h %s · last 7 days %s · in all %s"):format(R.MoneyFull(day), R.MoneyFull(week), R.MoneyFull(ever)))
+  if #list == 0 then
+    note(rows, "Nothing yet. Read from \"Auction successful\" mails when you open the mailbox, from now on.")
+    return page
+  end
+  rows[#rows + 1] = { type = "sorthead", sort = P.SoldSort(), onSort = P.SetSoldSort,
+    labels = { lead = "AMOUNT", name = "ITEM", c1 = "EACH", c2 = "TOTAL", c3 = "YOU GOT", c5 = "BY · TO", num = "DATE" },
+    keys = { lead = "n", name = "name", c1 = "each", c2 = "price", c3 = "got", num = "at" } }
+  local items = {}
+  for _, e in ipairs(list) do
+    local name = e.id and priceName(e.id) or e.name
+    items[#items + 1] = { e = e, name = name or e.name, each = math.floor(e.price / math.max(e.n or 1, 1) + 0.5),
+      got = e.price - (e.cut or 0) }
+  end
+  local s = P.SoldSort()
+  local function value(x)
+    if s.key == "n" then return x.e.n or 1 end
+    if s.key == "each" then return x.each end
+    if s.key == "price" then return x.e.price end
+    if s.key == "got" then return x.got end
+    if s.key == "name" then return x.name end
+    return x.e.at
+  end
+  table.sort(items, function(a, b)
+    local x, y = value(a), value(b)
+    if x ~= y then if s.desc then return x > y end return x < y end
+    return a.e.at > b.e.at
+  end)
+  for _, x in ipairs(items) do
+    local e = x.e
+    local rec = ns.Inventory.Get(e.who)
+    local bits = {}
+    if rec and rec.name then bits[#bits + 1] = who(rec, rec.name) end
+    if e.buyer then bits[#bits + 1] = "to " .. e.buyer end
+    local row = { type = "entry", kind = e.id and "item" or "info", id = e.id or 0, name = x.name,
+      lead = tostring(e.n or 1), c1 = R.Money(x.each), c2 = R.Money(e.price), c3 = R.Money(x.got),
+      c5 = table.concat(bits, " · "), num = purchaseWhen(e.at) }
+    if not e.id then row.icon = "Interface\\Icons\\INV_Misc_QuestionMark" end
+    rows[#rows + 1] = row
   end
   return page
 end
@@ -1526,7 +1588,7 @@ local function pricesPage(_, state)
   local list, latest = {}, nil
   local made = crafts(all)
   local counts = { all = 0, planner = 0, yours = 0, below = 0, above = 0, alerts = 0, crafts = #made,
-    bought = #ns.Mailbox.Purchases(nil, view) }
+    bought = #ns.Mailbox.Purchases(nil, view), sold = #ns.Mailbox.Sales(view) }
   local AL = ns.Alerts
   local filter = state.priceFilter or "all"
   for id, sum in pairs(all) do
@@ -1551,6 +1613,7 @@ local function pricesPage(_, state)
     onPick = function(k) state.priceFilter = k end }
   if filter == "crafts" then return madeRows(page, rows, made) end
   if filter == "bought" then return boughtRows(page, rows, view) end
+  if filter == "sold" then return soldRows(page, rows, view) end
   rows[#rows + 1] = { type = "sorthead", sort = P.PriceSort(), onSort = P.SetPriceSort,
     labels = { name = "ITEM", detail = "CHANGE", c1 = "7-DAY AVG", c2 = "30-DAY AVG", c3 = "MIN", c4 = "MAX", num = "NOW" },
     keys = { name = "name", detail = "change", c1 = "avg7", c2 = "avg30", c3 = "min", c4 = "max", num = "now" } }
@@ -1713,7 +1776,9 @@ local function notifsPage()
     rows[#rows + 1] = { type = "entry", kind = "info", id = 0, name = n.text, icon = n.icon,
       onClick = function()
         if n.open then ns.UI.Open(n.open[1], n.open[2]) elseif n.tab then ns.UI.ShowTab(n.tab) end
-      end }
+      end,
+      onRemove = n.key and function() N.Dismiss(n.key) end or nil,
+      removeTip = n.kind == "alerts" and "Dismiss · back if a scan finds it this cheap again" or "Dismiss" }
   end
 
   local C = ns.Theme.C

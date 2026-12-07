@@ -6,8 +6,8 @@
 Media/Pins, the world map: circle.tga is a small dot with a thick dark ring (41% of the texture) and halo.tga the
 flat light disk drawn behind it, untinted (the look of Questie's pfQuest-style nodes); quest.tga "!" and questEnd.tga "?" quest marks; area.tga a soft patch for the "areas" style (many run
 together into a region); glow.tga the soft ring shown on hover.
-Media/Icons, the lists: dot.tga (a mob), ring.tga (around the dot: gold for elite, silver for rare; the dot then
-fills the ring's hole), bag.tga (a vendor) with bagTie.tga, its rope, drawn over it in another color.
+Media/Icons, the lists: dot.tga (a mob), ring.tga (around an elite or rare mob: gold or silver) with disc.tga, an
+unoutlined fill, under it so the color runs right up to the ring, bag.tga (a vendor) with bagTie.tga, its rope, drawn over it in another color.
 All white with a dark outline: the game tints the white with SetVertexColor and the outline stays dark.
 Needs Pillow. Not shipped with the addon.
 """
@@ -95,12 +95,19 @@ def dot():
     return img
 
 
+def disc():
+    """an elite or rare mob's fill: a shaded disk with no outline, drawn under ring.tga so the color meets the ring"""
+    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    shaded_disk(img, [S * 0.01, S * 0.01, S * 0.99, S * 0.99])
+    return img
+
+
 def ring():
-    """around the dot: elite (tinted gold) or rare (silver)"""
+    """around the dot: elite (tinted gold) or rare (silver); a dark edge outside only, nothing between it and the fill"""
     img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     c = S / 2
-    for r, fill in ((0.49, EDGE), (0.455, FILL), (0.385, EDGE), (0.35, (0, 0, 0, 0))):
+    for r, fill in ((0.49, EDGE), (0.455, FILL), (0.37, (0, 0, 0, 0))):
         d.ellipse([c - S * r, c - S * r, c + S * r, c + S * r], fill=fill)
     return img
 
@@ -234,7 +241,7 @@ def main():
     save(area(), "area")
     save(glow(), "glow")
     os.makedirs(ICONS, exist_ok=True)
-    for name, fn in (("dot", dot), ("ring", ring), ("bag", bag), ("bagTie", bag_tie),
+    for name, fn in (("dot", dot), ("disc", disc), ("ring", ring), ("bag", bag), ("bagTie", bag_tie),
                      ("sortUp", arrow), ("sortDown", lambda: arrow(True))):
         save(fn(), name, ICONS)
     # a preview sheet, tinted, for checking by eye (not shipped)

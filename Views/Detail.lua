@@ -19,8 +19,11 @@ local CHEV = 28          -- the arrow's square: as tall as a row
 ---------------------------------------------------------------------------------------------------------------------
 -- Rows
 ---------------------------------------------------------------------------------------------------------------------
--- c1 to c4: more number columns for pages that fill them (the Prices tab's averages, min and max), else 0 wide
+-- c1 to c4: more number columns for pages that fill them (the Prices tab's averages, min and max), else 0 wide.
+-- lead: a number before the icon (an amount: Inventory, Bought); c5: text after the numbers (Bought: who, from whom).
+-- A column no row of the page fills takes no room (detail, tag and num too), so the others move up.
 local ENTRY_COLUMNS = {
+  { key = "lead", width = 0, style = "mono", size = 12, color = C.num, justify = "RIGHT" },
   { key = "icon", width = 22, frame = "iconBox" },
   { key = "name", flex = 1.3, style = "medium", size = 13 },
   { key = "detail", flex = 1.2, size = 12, color = C.sub },
@@ -28,14 +31,15 @@ local ENTRY_COLUMNS = {
   { key = "c2", width = 0, style = "mono", size = 12, color = C.num, justify = "RIGHT" },
   { key = "c3", width = 0, style = "mono", size = 12, color = C.num, justify = "RIGHT" },
   { key = "c4", width = 0, style = "mono", size = 12, color = C.num, justify = "RIGHT" },
+  { key = "c5", width = 0, size = 12, color = C.sub },
   { key = "tag", width = 76, frame = "tagBox" },
   { key = "num", width = 64, style = "mono", size = 12, color = C.num, justify = "RIGHT" },
 }
-local NUM_W, NUM_MAX = 64, 170
+local NUM_W, NUM_MAX, TEXT_MAX, TAG_W, X_W = 64, 170, 260, 76, 24
 local EXTRA = { "c1", "c2", "c3", "c4" }
-local NUM_COLS = { "c1", "c2", "c3", "c4", "num" }   -- right-aligned, as wide as the page's longest text
-local RIGHT = { c1 = true, c2 = true, c3 = true, c4 = true, num = true }
-local TEXT_COLS = { "name", "detail", "c1", "c2", "c3", "c4", "num" }
+local NUM_COLS = { "lead", "c1", "c2", "c3", "c4", "c5", "num" }   -- as wide as the page's longest text
+local RIGHT = { lead = true, c1 = true, c2 = true, c3 = true, c4 = true, num = true }
+local TEXT_COLS = { "lead", "name", "detail", "c1", "c2", "c3", "c4", "c5", "num" }
 
 -- How wide a number column's text draws: JetBrains Mono at 12 is 7.2 px a letter, a coin about 14 px. On the
 -- generous side, so money is never cut (147g 11s 88c).
@@ -50,8 +54,12 @@ end
 -- drawn(text, style, size): the width it draws at, asked for the longest text of each column only (cheap on long pages).
 local function columnWidths(rows, drawn)
   local w, longest = {}, {}
+  local detail, tag, x = false, false, false
   for _, r in ipairs(rows) do
     if r.type == "entry" then
+      if r.detail and r.detail ~= "" then detail = true end
+      if r.tag then tag = true end
+      if r.onRemove then x = true end
       for _, key in ipairs(NUM_COLS) do
         local v = r[key]
         if v ~= nil and v ~= "" then
@@ -64,13 +72,17 @@ local function columnWidths(rows, drawn)
         local label = r.labels[key]
         if label then w[key] = math.max(w[key] or 0, #label * 7 + 16) end   -- with room for the sort arrow
       end
+      if r.labels.detail then detail = true end
     end
   end
   for key, v in pairs(w) do
-    local real = longest[key] and drawn and drawn(longest[key], "mono", 12) or 0
-    w[key] = math.min(NUM_MAX, math.ceil(math.max(v, real) + 6))
+    local text = key == "c5"
+    local real = longest[key] and drawn and drawn(longest[key], text and "regular" or "mono", 12) or 0
+    w[key] = math.min(text and TEXT_MAX or NUM_MAX, math.ceil(math.max(v, real) + 6))
   end
-  w.num = math.max(NUM_W, w.num or 0)
+  if w.num then w.num = math.max(NUM_W, w.num) else w.num = 0 end
+  if x then w.num = math.max(w.num, X_W) end   -- the x (dismiss) sits where the number would
+  w.detail, w.tag = detail and -1 or 0, tag and TAG_W or 0   -- detail -1: it shares the room left (flex)
   return w
 end
 
@@ -79,8 +91,15 @@ local function applyWidths(row, view)
   local w = rawget(view, "colWidths") or {}
   local changed = false
   for _, col in ipairs(row.spec) do
-    if RIGHT[col.key] then
-      local want = w[col.key] or (col.key == "num" and NUM_W or 0)
+    local key = col.key
+    if RIGHT[key] or key == "c5" then
+      local want = w[key] or (key == "num" and NUM_W or 0)
+      if col.width ~= want then col.width, changed = want, true end
+    elseif key == "tag" then
+      local want = w.tag or TAG_W
+      if col.width ~= want then col.width, changed = want, true end
+    elseif key == "detail" then
+      local want = (w.detail == 0) and 0 or nil
       if col.width ~= want then col.width, changed = want, true end
     end
   end
@@ -185,6 +204,29 @@ local function makeRow(list, view)
 
   -- entry parts
   row.iconBox = K.IconBox(row, 22)
+  -- dismiss (rows with onRemove: a notification), at the right end where the number would be
+  local x = K.IconButton(row, "close", 18)
+  x:SetPoint("RIGHT", row, "RIGHT", -12, 0)
+  x:SetFrameLevel(row:GetFrameLevel() + 3)
+  T.SetBorder(x.edges, { 0, 0, 0, 0 })
+  x.glyph:SetColor(C.dim)
+  x:SetScript("OnEnter", function(self)
+    self.glyph:SetColor(C.red)
+    local it = row.item
+    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    GameTooltip:SetText(it and it.removeTip or "Dismiss", 1, 1, 1)
+    GameTooltip:Show()
+  end)
+  x:SetScript("OnLeave", function(self)
+    self.glyph:SetColor(C.dim)
+    if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+  end)
+  x:SetScript("OnClick", function()
+    local it = row.item
+    if it and it.onRemove then it.onRemove(); view:Reload() end
+  end)
+  x:Hide()
+  row.x = x
   row.tagBox = K.Tag(row)
   row.spec = {}
   for i, col in ipairs(ENTRY_COLUMNS) do
@@ -301,7 +343,7 @@ local function showParts(row, mode)
   local sortHead = mode == "sorthead"   -- drawn in the entry columns themselves, so it lays out like every row
   for _, key in ipairs(TEXT_COLS) do row.cols[key]:SetShown(entry or sortHead) end
   row.iconBox:SetShown(entry)
-  if not entry then row.tagBox:Hide() end
+  if not entry then row.tagBox:Hide(); row.x:Hide() end
   row.title:SetShown(section)
   row.foldR:SetShown(false)
   row.foldD:SetShown(false)
@@ -472,6 +514,11 @@ local function updateRow(row, it, view)
       setStyle(row.cols[key], "mono", 12, C.num)
       row.cols[key]:SetText(it[key] or "")
     end
+    setStyle(row.cols.lead, "mono", 12, C.num)
+    row.cols.lead:SetText(it.lead or "")
+    setStyle(row.cols.c5, "regular", 12, C.sub)
+    row.cols.c5:SetText(it.c5 or "")
+    row.x:SetShown(it.onRemove ~= nil)
     applyWidths(row, view)
     local name = it.name
     if it.liveName then   -- items the data has no name for: the client's, once loaded

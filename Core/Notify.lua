@@ -108,21 +108,24 @@ function N.List()
       if r.below and r.have < r.below then
         local text = ("%s: %d left"):format(itemName(r.id), r.have)
         if r.keep and r.keep > r.have then text = text .. (", buy %d to have %d"):format(r.keep - r.have, r.keep) end
-        out[#out + 1] = { icon = U.ItemIcon(r.id), text = text .. ".", open = { "item", r.id }, kind = "stock" }
+        out[#out + 1] = { icon = U.ItemIcon(r.id), text = text .. ".", open = { "item", r.id }, kind = "stock",
+          key = ("stock:%s:%d:%d"):format(tostring(ns.Inventory.me), r.id, r.have) }
       end
     end
   end
   if N.On("noscan") and Auctionator and ns.Prices and not ns.Prices.ScannedToday() then
-    out[#out + 1] = { icon = ns.ICONS.prices, text = "No AH scan today.", tab = "prices", kind = "noscan" }
+    out[#out + 1] = { icon = ns.ICONS.prices, text = "No AH scan today.", tab = "prices", kind = "noscan",
+      key = "noscan:" .. ns.Prices.Day() }
   end
   for _, r in ipairs(ns.Cooldowns.Ready()) do
     local what = #r.recipes == 1 and r.recipes[1] or (table.concat(r.recipes, ", ", 1, #r.recipes - 1) .. " and " .. r.recipes[#r.recipes])
     out[#out + 1] = { icon = ns.Pages.SkillIcon(r.skill) or ns.ICONS.planner, text = what .. " ready on " .. who(r, r.name) .. ".",
-      tab = "chars", kind = "cooldowns" }
+      tab = "chars", kind = "cooldowns", key = ("cd:%s:%d"):format(tostring(r.key or r.name), r.at or 0) }
   end
   if N.On("alerts") then
     for _, h in ipairs(ns.Alerts.Today()) do
       out[#out + 1] = { icon = U.ItemIcon(h.id), open = { "item", h.id }, kind = "alerts",
+        key = ("alert:%d:%d"):format(h.id, h.at or 0),
         text = ("%s at %s on the %s (alert %s)."):format(R.ItemName(h.id) or ("Item " .. h.id), R.Money(h.price),
           ns.Prices.LABEL[h.market] or "AH", R.Money(h.target)) }
     end
@@ -134,6 +137,7 @@ function N.List()
         local days = math.floor((rec.mailExpires - time()) / 86400)
         if days <= 3 then
           out[#out + 1] = { icon = ns.ICONS.bank, tab = "bank", kind = "mail",
+            key = ("mail:%s:%d:%d"):format(tostring(c.key), rec.mailExpires, days),
             text = days <= 0 and ("Mail on " .. who(rec, c.name) .. " runs out today.")
               or (("Mail on %s runs out in %d day%s."):format(who(rec, c.name), days, days == 1 and "" or "s")) }
         end
@@ -146,14 +150,30 @@ function N.List()
       local rec = R.Get(q.rid)
       local item = rec and rec.out and rec.out[1]
       out[#out + 1] = { icon = item and U.ItemIcon(item) or ns.ICONS.crafters, kind = "requests", tab = "crafters",
+        key = ("req:%s:%s:%d"):format(tostring(q.from), tostring(q.rid), q.at or 0),
         text = ("%s wanted by %s%s."):format((item and R.ItemName(item)) or (rec and rec.name) or "A craft", q.from,
           (q.fee and q.fee > 0) and (", fee " .. R.Money(q.fee)) or "") }
     end
+  end
+  -- the ones you dismissed (x on the Notifications tab) stay away until what they say changes: a new key
+  local gone = ns.db and ns.db.notifyDismissed
+  if gone then
+    local kept = {}
+    for _, n in ipairs(out) do if not (n.key and gone[n.key]) then kept[#kept + 1] = n end end
+    out = kept
   end
   return out
 end
 
 function N.Count() return #N.List() end
+
+-- x on a notification: hidden until it changes (a price alert: until a scan finds the item that cheap again)
+function N.Dismiss(key)
+  if not key then return end
+  ns.db.notifyDismissed = ns.db.notifyDismissed or {}
+  ns.db.notifyDismissed[key] = time()
+  N.Changed()
+end
 
 ---------------------------------------------------------------------------------------------------------------------
 -- At a vendor: what you keep, bought up to "Keep with me" when you open a vendor that sells it (once per visit)
@@ -367,7 +387,12 @@ end
 -- At login (not on a reload) they go to chat too. Settings: Notifications.
 function N.LoginChat() return not (ns.db and ns.db.loginRemindersOff) end
 
+local DISMISS_KEEP = 14 * 86400   -- a dismissed key is forgotten after this (by then what it said has changed)
+
 ns.Listen("LOADED", function()
+  for key, at in pairs(ns.db.notifyDismissed or {}) do
+    if type(at) ~= "number" or time() - at > DISMISS_KEEP then ns.db.notifyDismissed[key] = nil end
+  end
   for _, ev in ipairs({ "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED", "AUCTION_HOUSE_CLOSED" }) do
     ns.On(ev, N.Changed)
   end

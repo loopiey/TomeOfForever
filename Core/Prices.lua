@@ -500,5 +500,8 @@ function PH.Status()
   return out
 end
 
+-- the market of the auction house that is open, else nil
+function PH.AtAH() return atAH end
+
 PH._onSetPrice, PH._fold, PH._hook = onSetPrice, fold, hook   -- for the test harness
 PH._SetAH = function(key) atAH = key end

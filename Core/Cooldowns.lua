@@ -84,10 +84,11 @@ function CD.Ready()
   if not CD.Enabled() then return out end
   local now = time()
   for _, c in ipairs(ns.Inventory.Characters()) do
-    local names, seen, skill = {}, {}, nil
+    local names, seen, skill, last = {}, {}, nil, 0
     for rid, at in pairs(c.record.cooldowns or {}) do
       local rec = R.Get(rid)
       if rec and at <= now then
+        last = math.max(last, at)
         local name = (rec.name or ""):find("^Transmute") and "Transmute" or (rec.name or ("Recipe " .. rid))
         if not seen[name] then seen[name] = true; names[#names + 1] = name end
         skill = skill or rec.skill
@@ -95,7 +96,7 @@ function CD.Ready()
     end
     if #names > 0 then
       table.sort(names)
-      out[#out + 1] = { name = c.name, class = c.class, recipes = names, skill = skill }
+      out[#out + 1] = { name = c.name, class = c.class, recipes = names, skill = skill, key = c.key, at = last }
     end
   end
   return out

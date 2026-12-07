@@ -111,6 +111,95 @@ local function onSystem(_, msg)
   end
 end
 
+---------------------------------------------------------------------------------------------------------------------
+-- Sales: the "Auction successful" mail's invoice (item name, buyer, price, the house's cut), read when the mailbox
+-- opens, before you take the money. Kept in ns.db.sales = { { id, name, n, price, cut, deposit, buyer, at, market,
+-- who }, ... } oldest first. The invoice names the item, not its ID: looked up by name.
+---------------------------------------------------------------------------------------------------------------------
+local function sales()
+  ns.db.sales = ns.db.sales or {}
+  return ns.db.sales
+end
+
+-- an item's ID from its name: your characters' items first (what you sell), then every item TOF knows
+local function idByName(name)
+  local want = name:lower()
+  local R = ns.Recipes
+  for _, rec in pairs(ns.db and ns.db.inventory or {}) do
+    for _, place in ipairs(inv().PLACES or {}) do
+      for id in pairs(rec[place] or {}) do
+        local n = R.ItemName(id)
+        if n and n:lower() == want then return id end
+      end
+    end
+  end
+  local bucket = ns.Index and ns.Index.names and ns.Index.names.item
+  if bucket then
+    for i = 1, bucket.n or 0 do
+      if bucket.lower[i] == want then return bucket.ids[i] end
+    end
+  end
+end
+
+local function keepSale(e)
+  local all = sales()
+  for i = #all, math.max(1, #all - 500), -1 do
+    local o = all[i]
+    if o.name == e.name and o.price == e.price and o.buyer == e.buyer and math.abs(o.at - e.at) <= SAME then return end
+  end
+  all[#all + 1] = e
+  table.sort(all, function(a, b) return a.at < b.at end)
+  while #all > KEEP do table.remove(all, 1) end
+  ns.Fire("PURCHASES_CHANGED")
+end
+
+-- how many sold: the invoice's count where this client gives one (a number after its boolean isTemp), else the
+-- subject's "(20)", else 1
+local function soldCount(subject, ...)
+  for i = 10, select("#", ...) do
+    local v = select(i, ...)
+    if type(v) == "number" and U.Readable(v) and v > 0 and v == math.floor(v) then return v end
+  end
+  local n = type(subject) == "string" and U.Readable(subject) and tonumber(subject:match("%((%d+)%)%s*$"))
+  return n or 1
+end
+
+local function readSale(i, now)
+  local res = { pcall(GetInboxInvoiceInfo, i) }
+  if not res[1] then return end
+  local kind, name, buyer, bid, _, deposit, cut = res[2], res[3], res[4], res[5], res[6], res[7], res[8]
+  if not (readable(kind, name, bid) and kind == "seller" and type(name) == "string" and name ~= ""
+    and type(bid) == "number" and bid > 0) then return end
+  local _, _, sender, subject, _, _, daysLeft = GetInboxHeaderInfo(i)
+  if not (readable(daysLeft) and type(daysLeft) == "number") then return end
+  keepSale({ id = idByName(name), name = name, n = soldCount(U.Readable(subject) and subject or nil, unpack(res, 2)),
+    price = bid, cut = (type(cut) == "number" and U.Readable(cut)) and cut or 0,
+    deposit = (type(deposit) == "number" and U.Readable(deposit)) and deposit or 0,
+    buyer = (type(buyer) == "string" and U.Readable(buyer) and buyer ~= "") and buyer or nil,
+    at = math.floor(now - (MAIL_DAYS - daysLeft) * 86400), market = marketOf(U.Readable(sender) and sender or nil),
+    who = inv().me })
+end
+
+-- newest first; market: only that auction house's
+function MB.Sales(market)
+  local out = {}
+  local all = ns.db and ns.db.sales or {}
+  for i = #all, 1, -1 do
+    local e = all[i]
+    if not market or e.market == nil or e.market == market then out[#out + 1] = e end
+  end
+  return out
+end
+
+-- copper earned (after the house's cut) since a time (nil: ever)
+function MB.Earned(since, market)
+  local sum = 0
+  for _, e in ipairs(MB.Sales(market)) do
+    if not since or e.at >= since then sum = sum + e.price - e.cut end
+  end
+  return sum
+end
+
 -- "Auction won" mails: their invoice (a bid won after you left the auction house, or anything the hook missed)
 local function readInvoices()
   if not (GetInboxNumItems and GetInboxInvoiceInfo and GetInboxHeaderInfo) then return end
@@ -118,6 +207,7 @@ local function readInvoices()
   if type(n) ~= "number" or not U.Readable(n) then return end
   local now = time()
   for i = 1, n do
+    readSale(i, now)
     local ok, kind, _, seller, bid = pcall(GetInboxInvoiceInfo, i)
     if ok and readable(kind, bid) and kind == "buyer" and type(bid) == "number" and bid > 0 then
       local _, _, sender, _, _, _, daysLeft = GetInboxHeaderInfo(i)

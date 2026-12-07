@@ -609,8 +609,9 @@ end
 local MASK_ROUND = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 local ICONS = ns.PATH .. "Media\\Icons\\"
 local ICON_SHAPES = { dot = 0.46, skull = 0.8, bag = 0.74 }   -- size, part of the box
--- a dot inside a ring fills it to the ring's inner edge (ring.tga's hole is 44 of its 64 px, dot.tga 58 of 64)
-local DOT_IN_RING = 0.68
+-- an elite or rare mob: disc.tga (no outline) under the ring, reaching into its colored band (ring.tga's hole is
+-- 0.37 of its size, the band ends at 0.455), so the color meets the ring with no dark line between
+local DOT_IN_RING = 0.74
 -- a boss: the game's own raid-marker skull, tinted with the boss color (false: the marker's own white)
 local GAME_SKULL = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_8"
 local SKULL_TINT = true
@@ -685,12 +686,13 @@ function K.IconBox(parent, size)
     if ICON_SHAPES[shape] then
       local k = ICON_SHAPES[shape]
       local o = ring and OVERLAYS[ring]
-      if shape == "dot" and o and o.tex == "ring" then k = DOT_IN_RING end
+      local tex = shape
+      if shape == "dot" and o and o.tex == "ring" then k, tex = DOT_IN_RING, "disc" end
       if shape == "skull" then
         self.shape:SetTexture(GAME_SKULL)
         if SKULL_TINT then self.shape:SetVertexColor(c[1], c[2], c[3]) end
       else
-        self.shape:SetTexture(ICONS .. shape)
+        self.shape:SetTexture(ICONS .. tex)
         self.shape:SetVertexColor(c[1], c[2], c[3])
       end
       self.shape:SetSize(s * k, s * k)
