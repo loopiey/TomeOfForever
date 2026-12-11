@@ -36,7 +36,7 @@ NPC pages show where the NPC stands, what it drops (with chances) or sells, and 
 
 Click a reagent to open its page, or its arrow to open its own recipe in place, all the way down. Below the tree: the cost to buy everything, the cost to buy only what you lack, and what the item sells for. The page also shows the pattern that teaches the recipe, whether you know it, and what else the item is a reagent for.
 
-Open each profession window once per character, and TOF remembers which recipes you know.
+Open each profession window once per character, and TOF remembers which recipes you know. It also reads each recipe's reagents from the window: where the game says something else than TOF's data (the server changed a recipe, or a patch came out before a TOF update), TOF uses the game's, and the item page says "Source: your profession window". Vendors you open are remembered too, so their prices show for what they sell.
 
 **Plan items.** Press **Add to Planner** on an item's page and choose how many you want. A small tracker on your screen shows each planned item with how many you have (the count goes from red to green as you get there). Crafted items also list their reagents. An item leaves the Planner when you reach its count. The x removes it. Drag the tracker's title to move it; click its title to fold it.
 
@@ -112,7 +112,8 @@ Each line shows need, have, what buying costs, the verdict, and one line why. Se
 
 - NPCs, objects, items, quests and spawns: [QuestieDB](https://github.com/Questie/QuestieDB) (GPL-3), read only. Its drop chances (Wowhead's, for quest items) come first.
 - Other drop chances: the [CMaNGOS classic world database](https://github.com/cmangos/classic-db) (GPL-3.0), in `TomeOfForever_Drops`. Regenerate with `python tools/gen_drops.py`. World event and holiday drops are left out.
-- Recipes, item classes and vendor prices: the WoW Forever client tables (build 1.60.1.71139) via [wago.tools](https://wago.tools). Game data © Blizzard Entertainment. Regenerate them with `python tools/gen_recipes.py` (set `BUILD` for a new client).
+- Recipes, item classes and vendor prices: the WoW Forever client tables (build 1.60.1.71346) via [wago.tools](https://wago.tools). Game data © Blizzard Entertainment. Regenerate them with `python tools/gen_recipes.py` (set `BUILD` for a new client). A GitHub workflow (`.github/workflows/data-watch.yml`, `tools/data_watch.py`) checks wago.tools every day and opens a pull request with the new data and what changed when a new client build is out.
+- Which items vendors sell: data from [Efficient Games](https://efficient.games) ([EG Link output](https://github.com/JIVESCORP/eg-link-output-wowf)), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), reduced to item IDs and prices; and QuestieDB's vendor lists, at build time.
 - Auction prices: Auctionator's public API, when installed.
 - Libraries, included unchanged under their own licenses: LibStub (public domain), CallbackHandler-1.0, LibDataBroker-1.1 and LibDBIcon-1.0 (the minimap button).
 - Fonts: [Inter](https://github.com/rsms/inter) and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), SIL Open Font License 1.1 (see `Fonts/`).

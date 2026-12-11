@@ -5,5 +5,6 @@ move-folders:
 
 ignore:
   - tools
+  - .github
   - Media/Logo.png
   - .gitignore

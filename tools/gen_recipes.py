@@ -14,20 +14,27 @@ Tables (all from the same build):
   SpellName          recipe names
   SpellCooldowns     cooldowns (Mooncloth, transmutes)
   ItemXItemEffect + ItemEffect   which item teaches which recipe (TriggerType 6 = learn)
-  ItemSparse         the pattern's required skill rank, item names, vendor buy prices (reagents, and every item
-                     QuestieDB lists a vendor for, read from ../QuestieDB/QuestieDB_Forever.toc)
+  ItemSparse         the pattern's required skill rank, item names, vendor buy prices
   Item               item class: which Trade Goods are herbs, ore, leather or enchanting materials
   SpellCastingRequirements + SpellFocusObject   the camp machine a recipe needs nearby (Fermenter, Loom...)
+
+Which items a vendor sells (the addon shows a vendor price only for those), from build time only, so the addon needs
+neither at runtime:
+  EG Link output (Efficient Games, CC BY 4.0, https://github.com/JIVESCORP/eg-link-output-wowf): the vendors players
+                     recorded, every Forever build; also the price where the client tables have none
+  QuestieDB          field 14 of its baked TOC, when given (--questiedb, default ../QuestieDB/QuestieDB_Forever.toc)
 """
 import argparse
 import csv
 import io
+import json
 import os
 import sys
 import urllib.request
 from collections import defaultdict
 
-BUILD = "1.60.1.71139"
+BUILD = "1.60.1.71346"
+EG_RAW = "https://raw.githubusercontent.com/JIVESCORP/eg-link-output-wowf/main/data/{path}"
 URL = "https://wago.tools/db2/{table}/csv?build={build}"
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "Data", "Recipes.lua")
@@ -80,13 +87,48 @@ def rows(path):
         yield from csv.DictReader(f)
 
 
-def questie_vendor_items():
-    """Items QuestieDB lists a vendor for (field 14 in its baked TOC metadata), when QuestieDB sits next to this addon."""
+def download(url, path, fresh):
+    if fresh or not os.path.exists(path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        print("download", url, file=sys.stderr)
+        req = urllib.request.Request(url, headers={"User-Agent": "recipe-generator/1.0"})
+        with urllib.request.urlopen(req, timeout=300) as resp:
+            data = resp.read()
+        with open(path, "wb") as f:
+            f.write(data)
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def eg_vendor_items(fresh):
+    """EG Link's vendors, every Forever build: {itemID: price of one} (0 when it gives no gold price)."""
+    cache = os.path.join(HERE, "cache", "eglink")
+    index = download(EG_RAW.format(path="index.json"), os.path.join(cache, "index.json"), True)
+    out = {}
+    builds = index.get("products", {}).get("wowf", {})
+    for build in sorted(builds, key=lambda v: [int(x) for x in v.split(".")]):
+        if "vendors" not in builds[build]:
+            continue
+        d = download(EG_RAW.format(path=f"wowf/{build}/vendors.json"),
+                     os.path.join(cache, build, "vendors.json"), fresh)
+        for vendor in d.get("vendors", {}).values():
+            for e in vendor.get("entries", {}).values():
+                iid = e.get("itemId")
+                if not iid:
+                    continue
+                costs = [c for c in (e.get("costs") or {}).values() if isinstance(c, (int, float)) and c > 0]
+                stack = max(int(e.get("stack") or 1), 1)
+                out[int(iid)] = (max(costs) // stack) if costs else out.get(int(iid), 0)   # the undiscounted price
+    print(f"EG Link: {len(out)} items sold by vendors", file=sys.stderr)
+    return out
+
+
+def questie_vendor_items(toc):
+    """Items QuestieDB lists a vendor for (field 14 in its baked TOC metadata)."""
     import re
-    toc = os.path.join(HERE, "..", "..", "QuestieDB", "QuestieDB_Forever.toc")
     out = set()
-    if not os.path.exists(toc):
-        print("QuestieDB not found: vendor prices for reagents only", file=sys.stderr)
+    if not toc or not os.path.exists(toc):
+        print("QuestieDB not found: vendors from EG Link only", file=sys.stderr)
         return out
     for line in open(toc, encoding="utf-8", errors="replace"):
         m = re.match(r"^## X-Item-(\d+)-14: ", line)
@@ -111,6 +153,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--build", default=BUILD)
     ap.add_argument("--fresh", action="store_true")
+    ap.add_argument("--questiedb", default=os.path.join(HERE, "..", "..", "QuestieDB", "QuestieDB_Forever.toc"),
+                    help="QuestieDB_Forever.toc (optional: its vendor list)")
+    ap.add_argument("--no-eglink", action="store_true", help="leave EG Link's vendors out (offline)")
     args = ap.parse_args()
     b, fresh = args.build, args.fresh
 
@@ -231,7 +276,8 @@ def main():
         wanted_items.update(i for i, _ in r["reagents"])
         wanted_items.add(r["out"][0])
     teacher_items = {i for s in teachers.values() for i in s}
-    vendor_items = questie_vendor_items()
+    eg = {} if args.no_eglink else eg_vendor_items(fresh)
+    vendor_items = questie_vendor_items(args.questiedb) | set(eg)
     items = {}
     for r in rows(fetch("ItemSparse", b, fresh)):
         iid = int(r["ID"])
@@ -258,16 +304,17 @@ def main():
     for spell, rec in recipes.items():
         by_item[rec["out"][0]].append(spell)
 
-    # vendor buy price per unit: reagents, and every item QuestieDB lists a vendor for (used only where it does)
+    # vendor buy price per unit, of every item a vendor sells (the client tables', else what EG Link's vendors asked)
     buy, stacks = {}, {}
-    for iid in sorted({i for r in recipes.values() for i, _ in r["reagents"]} | vendor_items):
+    for iid in sorted(vendor_items):
         r = items.get(iid)
-        if r:
-            price, stack = int(r["BuyPrice"] or 0), max(int(r["VendorStackCount"] or 1), 1)
-            if price > 0:
-                buy[iid] = price // stack
-                if stack > 1:
-                    stacks[iid] = (price, stack)
+        price, stack = (int(r["BuyPrice"] or 0), max(int(r["VendorStackCount"] or 1), 1)) if r else (0, 1)
+        if price > 0:
+            buy[iid] = price // stack
+            if stack > 1:
+                stacks[iid] = (price, stack)
+        elif eg.get(iid):
+            buy[iid] = eg[iid]
 
     # names for items QuestieDB may not know (Forever-only reagents); the game's name wins at runtime
     names = {iid: items[iid]["Display_lang"] for iid in sorted(wanted_items) if iid in items}
@@ -278,16 +325,18 @@ def main():
         if r["ClassID"] == "7" and r["SubclassID"] in GATHER_SUBCLASS:
             gather[int(r["ID"])] = GATHER_SUBCLASS[r["SubclassID"]]
 
-    write(b, skill_names, parent, recipes, by_item, buy, names, gather, len(teacher_items), stacks)
+    write(b, skill_names, parent, recipes, by_item, buy, names, gather, len(teacher_items), stacks, vendor_items)
 
 
-def write(build, skill_names, parent, recipes, by_item, buy, names, gather, n_teach, stacks):
+def write(build, skill_names, parent, recipes, by_item, buy, names, gather, n_teach, stacks, sold):
     out = io.StringIO()
     w = out.write
     w(f"-- Generated by tools/gen_recipes.py from wago.tools DB2, build {build}. Do not edit.\n")
     w("-- Tables: SkillLine, SkillLineAbility, SpellEffect, SpellReagents, SpellName, SpellCooldowns,\n")
     w("-- ItemEffect, ItemXItemEffect, ItemSparse, Item, SpellCastingRequirements, SpellFocusObject.\n")
     w("-- Game data (c) Blizzard Entertainment.\n")
+    w("-- Which items vendors sell: data from Efficient Games (https://efficient.games), licensed under CC BY 4.0,\n")
+    w("-- reduced to item IDs and prices; and QuestieDB's vendor lists.\n")
     w(f"-- recipes={len(recipes)} crafted_items={len(by_item)} teaching_items={n_teach} vendor_prices={len(buy)}\n")
     w("-- recipes[spellID] = { skill, rank (to learn; nil = trainer, unknown), yellow, grey, cd (seconds),\n")
     w("--   machine (the camp machine's itemID), reagents = {{itemID, count}...}, out = {itemID, count},\n")
@@ -324,6 +373,10 @@ def write(build, skill_names, parent, recipes, by_item, buy, names, gather, n_te
     w("  },\n  vendorBuy = {\n")
     for iid in sorted(buy):
         w(f"    [{iid}] = {buy[iid]},\n")
+    w("  },\n  -- items some vendor sells\n  sold = {\n")
+    ids = sorted(sold)
+    for i in range(0, len(ids), 12):
+        w("    " + " ".join(f"[{iid}] = true," for iid in ids[i:i + 12]) + "\n")
     w("  },\n  -- items a vendor sells several at a time: { price of the stack, how many }\n  vendorStack = {\n")
     for iid in sorted(stacks):
         w(f"    [{iid}] = {{{stacks[iid][0]}, {stacks[iid][1]}}},\n")
