@@ -216,6 +216,25 @@ local function merchantInfo(i)
   end
 end
 
+-- What this vendor sells for gold, kept account-wide: ns.db.vendorSeen[itemID] = { p = price of one, npc, at }. TOF's
+-- vendor prices need to know some vendor sells the item; one you opened says so. false while the list is empty.
+local function recordVendor()
+  local n = merchantCount()
+  if n == 0 then return false end
+  local seen = ns.db.vendorSeen or {}
+  ns.db.vendorSeen = seen
+  local guid = UnitGUID and UnitGUID("npc")
+  local npc = type(guid) == "string" and U.Readable(guid) and tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)")) or nil
+  for i = 1, n do
+    local id = merchantItemID(i)
+    local price, per, _, _, extended = merchantInfo(i)
+    if id and price and price > 0 and not extended then
+      seen[id] = { p = price / math.max(per or 1, 1), npc = npc, at = time() }
+    end
+  end
+  return true
+end
+
 local function buyFn() local CM = cm() return BuyMerchantItem or (CM and CM.BuyItem) end
 local function itemsAPI() local CM = cm() return CM and CM.GetItemInfo and true or false end
 
@@ -398,11 +417,14 @@ ns.Listen("LOADED", function()
   end
   -- a vendor opened: buy once per visit (its list may come a moment after it opens: then at its first update). Never
   -- again in the same visit: the bags haven't counted the first purchase yet, it would buy twice.
-  local visited = false
-  ns.On("MERCHANT_SHOW", function() atVendor = true visited = N.Restock() end)
-  ns.On("MERCHANT_UPDATE", function() if atVendor and not visited then visited = N.Restock() end end)
+  local visited, recorded = false, false
+  ns.On("MERCHANT_SHOW", function() atVendor = true recorded = recordVendor() visited = N.Restock() end)
+  ns.On("MERCHANT_UPDATE", function()
+    if atVendor and not recorded then recorded = recordVendor() end
+    if atVendor and not visited then visited = N.Restock() end
+  end)
   ns.On("MERCHANT_CLOSED", function()
-    atVendor, visited = false, true
+    atVendor, visited, recorded = false, true, false
     if run and run.cur then report(run.cur) end
     run = nil
   end)

@@ -419,6 +419,7 @@ local function craftRows(page, rows, id, state)
   treeRows(rows, root)
   page.totals = P.Totals(root)
   if rec.out[2] > 1 then note(rows, ("One craft makes %d."):format(rec.out[2])) end
+  if rec.live then note(rows, "Source: your profession window") end
 
   -- a machine it needs (Forever's camp workstations), and a crafter's fee set in Add to Planner: in the totals
   local t = page.totals

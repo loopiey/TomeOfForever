@@ -8,11 +8,13 @@ ns.Recipes = R
 
 local data              -- the generated table
 local usedIn            -- reagent itemID -> { recipeIDs }
+local applyLive         -- (below) what the profession window showed, over the generated table
 
 local function load()
   if not data then
     data = ns.LoadRecipeData and ns.LoadRecipeData() or { recipes = {}, byItem = {}, skills = {}, lines = {}, vendorBuy = {}, names = {} }
     ns.LoadRecipeData = nil
+    applyLive(data)
   end
   return data
 end
@@ -234,6 +236,179 @@ local function fromWindow(T, rid)
   end
 end
 
+---------------------------------------------------------------------------------------------------------------------
+-- What the game shows: each recipe's reagents and yield, read from the profession window (GetRecipeSchematic).
+-- The server can change a recipe that the client files (TOF's data) still have the old way, and a patch lands before
+-- TOF's data does. What the window showed wins until the game patches (then it is read again the next time the window
+-- opens). Kept account-wide, only where it differs from the data: ns.db.liveRecipes[recipeID] = { r = {{itemID, n}...},
+-- o = {itemID, n}? (nil: the data's), b = game build, skill?, name? (a recipe the data doesn't have) }.
+---------------------------------------------------------------------------------------------------------------------
+local base = {}         -- recipeID -> the data's own { reagents, out } where the window's replaced them
+local liveRead = {}     -- recipeID -> true once read this session
+
+local function readable(v) return (type(v) == "number" and U.Readable(v)) and v or nil end
+local function buildOf(s) return tonumber(type(s) == "string" and s:match("(%d+)$") or s) or 0 end
+local function gameBuild() return buildOf(select(2, GetBuildInfo())) end
+
+local function liveStore()
+  ns.db.liveRecipes = ns.db.liveRecipes or {}
+  return ns.db.liveRecipes
+end
+
+-- byItem lists are shared with callers: replace them, never change one
+local function byItemAdd(d, item, rid)
+  local old, list = d.byItem[item] or {}, {}
+  for _, r in ipairs(old) do if r == rid then return end list[#list + 1] = r end
+  list[#list + 1] = rid
+  table.sort(list)
+  d.byItem[item] = list
+end
+local function byItemRemove(d, item, rid)
+  local old, list = d.byItem[item], {}
+  if not old then return end
+  for _, r in ipairs(old) do if r ~= rid then list[#list + 1] = r end end
+  d.byItem[item] = #list > 0 and list or nil
+end
+
+-- put one recipe back to the data's own (nothing to undo when the window never changed it)
+local function restore(d, rid)
+  local b, rec = base[rid], d.recipes[rid]
+  if not (b and rec) then return end
+  if b.added then
+    byItemRemove(d, rec.out[1], rid)
+    d.recipes[rid] = nil
+  else
+    if rec.out[1] ~= b.out[1] then byItemRemove(d, rec.out[1], rid); byItemAdd(d, b.out[1], rid) end
+    rec.reagents, rec.out, rec.live = b.reagents, b.out, nil
+  end
+  base[rid] = nil
+end
+
+local function applyOne(d, rid, lv)
+  restore(d, rid)
+  local rec = d.recipes[rid]
+  if not rec then
+    if not (lv.skill and lv.o) then return end   -- a recipe the data lacks: needs its profession and what it makes
+    d.recipes[rid] = { skill = lv.skill, name = lv.name, reagents = lv.r, out = lv.o, live = true }
+    base[rid] = { added = true }
+    byItemAdd(d, lv.o[1], rid)
+    return
+  end
+  base[rid] = { reagents = rec.reagents, out = rec.out }
+  rec.reagents, rec.live = lv.r, true
+  if lv.o and lv.o[1] ~= rec.out[1] then byItemRemove(d, rec.out[1], rid); byItemAdd(d, lv.o[1], rid) end
+  if lv.o then rec.out = lv.o end
+end
+
+local function resetCaches() usedIn = nil; secondary = {} end
+
+-- at load: what the window showed on this game build (once, when the saved data is there)
+local liveApplied = false
+applyLive = function(d)
+  if liveApplied or not ns.db then return end
+  liveApplied = true
+  local store, now = liveStore(), gameBuild()
+  for rid, lv in pairs(store) do
+    if lv.b ~= now then store[rid] = nil else applyOne(d, rid, lv) end
+  end
+end
+
+local function sameList(a, b)
+  if #a ~= #b then return false end
+  local seen = {}
+  for _, r in ipairs(a) do seen[r[1]] = r[2] end
+  for _, r in ipairs(b) do if seen[r[1]] ~= r[2] then return false end end
+  return true
+end
+
+-- the window's recipe: reagents {{itemID, n}...}, out {itemID, n} or nil (enchants make no item), name
+local function schematic(T, rid)
+  local ok, s = pcall(T.GetRecipeSchematic, rid, false)
+  if not ok or type(s) ~= "table" or type(s.reagentSlotSchematics) ~= "table" or s.isRecraft then return nil end
+  local basic = Enum and Enum.CraftingReagentType and Enum.CraftingReagentType.Basic or 1
+  local list = {}
+  for _, slot in ipairs(s.reagentSlotSchematics) do
+    if slot.reagentType == nil or slot.reagentType == basic then
+      local first = type(slot.reagents) == "table" and slot.reagents[1]
+      local id, n = first and readable(first.itemID), readable(slot.quantityRequired)
+      if not (id and n) then return nil end      -- a slot TOF can't read: don't guess
+      if n > 0 then list[#list + 1] = { id, n } end
+    end
+  end
+  if #list == 0 then return nil end
+  local out
+  local item, lo, hi = readable(s.outputItemID), readable(s.quantityMin), readable(s.quantityMax)
+  if item and item > 0 and lo and hi and lo > 0 then out = { item, lo, hi } end
+  return list, out, type(s.name) == "string" and U.Readable(s.name) and s.name or nil
+end
+
+-- read one recipe: true when what TOF uses for it changed
+local function readLive(T, rid, skill)
+  liveRead[rid] = true
+  local list, out, name = schematic(T, rid)
+  if not list then return false end
+  local d, store = load(), liveStore()
+  local b = base[rid] or d.recipes[rid]
+  local was = store[rid]
+  local lv
+  if b and not b.added then
+    local outSame = not out or (out[1] == b.out[1] and b.out[2] >= out[2] and b.out[2] <= out[3])
+    if not (sameList(list, b.reagents) and outSame) then
+      lv = { r = list, b = gameBuild(), o = (not outSame) and { out[1], math.floor((out[2] + out[3]) / 2 + 0.5) } or nil }
+    end
+  elseif out and skill then
+    lv = { r = list, b = gameBuild(), o = { out[1], math.floor((out[2] + out[3]) / 2 + 0.5) }, skill = skill, name = name }
+  end
+  if not lv then
+    if was then store[rid] = nil; restore(d, rid); return true end
+    return false
+  end
+  local changed = not (was and sameList(was.r, lv.r) and ((was.o and was.o[1]) == (lv.o and lv.o[1])))
+  store[rid] = lv
+  if changed then applyOne(d, rid, lv) end
+  return changed
+end
+
+-- the profession the window shows (its parent line when Forever gives a child line)
+local function windowSkill(T)
+  local info = T.GetBaseProfessionInfo and T.GetBaseProfessionInfo()
+  local id = type(info) == "table" and readable(info.professionID)
+  return id and (load().lines[id] or id) or nil
+end
+
+local liveQueue, liveQueued, liveRunning, liveChanged = {}, {}, false, 0
+local LIVE_STEP = 40      -- recipes read per frame
+
+local function liveStep()
+  local T = C_TradeSkillUI
+  local skill = windowSkill(T)
+  for _ = 1, LIVE_STEP do
+    local rid = table.remove(liveQueue)
+    if not rid then break end
+    if not liveRead[rid] and readLive(T, rid, skill) then liveChanged = liveChanged + 1 end
+  end
+  if #liveQueue > 0 then C_Timer.After(0, liveStep) return end
+  liveRunning = false
+  if liveChanged > 0 then
+    resetCaches()
+    ns.Print(("%d recipes differ from TOF's data; using the profession window's."):format(liveChanged))
+    liveChanged = 0
+    ns.Fire("KNOWN_CHANGED")
+    ns.Fire("PLAN_CHANGED")
+  end
+end
+
+local function queueLive(T, ids)
+  if not T.GetRecipeSchematic then return end
+  for _, id in ipairs(ids) do
+    if not (liveRead[id] or liveQueued[id]) then liveQueued[id] = true; liveQueue[#liveQueue + 1] = id end
+  end
+  if not liveRunning and #liveQueue > 0 then liveRunning = true; C_Timer.After(0, liveStep) end
+end
+
+-- did the reagents shown come from the profession window?
+function R.IsLive(recipeID) local rec = R.Get(recipeID) return rec and rec.live or false end
+
 local scanQueued = false
 local function scan()
   scanQueued = false
@@ -258,6 +433,7 @@ local function scan()
   end
   for skill in pairs(skills) do ns.char.scanned[skill] = time() end
   if added > 0 then ns.Fire("KNOWN_CHANGED") end
+  queueLive(T, ids)
 end
 
 local function queueScan()
@@ -267,6 +443,7 @@ local function queueScan()
 end
 
 ns.Listen("LOADED", function()
+  if data then applyLive(data); resetCaches() end   -- the data was built before the saved variables were there
   ns.char.known = ns.char.known or {}
   ns.char.scanned = ns.char.scanned or {}
   for _, ev in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_DATA_SOURCE_CHANGED", "NEW_RECIPE_LEARNED" }) do
@@ -330,20 +507,27 @@ function R.HasAuctionator()
   return api ~= nil and api.GetAuctionPriceByItemID ~= nil
 end
 
--- the vendor price per unit, when a vendor sells it (QuestieDB) and the client tables give its price
+-- the vendor price per unit, when a vendor sells it: TOF's data says so (vendors players recorded), a vendor you
+-- opened did (ns.db.vendorSeen), or QuestieDB lists one. The client tables' price, else what that vendor asked.
 function R.VendorPrice(itemID)
-  local vendors = D.Get("item", itemID, "vendors")
-  if type(vendors) ~= "table" or #vendors == 0 then return nil end
-  return load().vendorBuy[itemID]
+  local d = load()
+  local seen = ns.db and ns.db.vendorSeen and ns.db.vendorSeen[itemID]
+  local sold = (d.sold and d.sold[itemID]) or seen
+  if not sold then
+    local vendors = D.Get("item", itemID, "vendors")
+    sold = type(vendors) == "table" and #vendors > 0
+  end
+  if not sold then return nil end
+  return d.vendorBuy[itemID] or (seen and math.floor(seen.p + 0.5))
 end
 
 -- what a vendor asks, as the vendor shows it: price, count (count > 1 for things sold several at a time, arrows)
 function R.VendorOffer(itemID)
+  local p = R.VendorPrice(itemID)
+  if not (p and p > 0) then return nil end
   local st = load().vendorStack and load().vendorStack[itemID]
   if st then return st[1], st[2] end
-  local p = R.VendorPrice(itemID)
-  if p and p > 0 then return p, 1 end
-  return nil
+  return p, 1
 end
 
 -- money as shown in TOF: every coin, never rounded (147g 11s 88c), in the game's gold, silver and copper coins
