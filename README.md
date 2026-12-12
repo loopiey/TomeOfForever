@@ -76,6 +76,10 @@ Each line shows need, have, what buying costs, the verdict, and one line why. Se
 
 **Answer in chat.** *Share in chat* writes a ready answer with real item links into your chat box: Whisper, Party, Raid, Guild, Say, or the chat box you have open. You press Enter. A recipe fits in one line when it can; a long one takes a few, and the next line opens after you send one. Addons can't send chat lines on Forever, so the last step is always yours.
 
+**Coming soon.** `/db soon` (or the *Coming soon* card) lists Forever's items that are in the game files but that nobody has seen in the game yet: weapons, armor, recipes, quest items, with item level and required level, filtered to your class if you like. Search finds them too. Blizzard ships what isn't out yet in the client, its details encrypted until the server sends the key; TOF asks the server about the locked ones once a day, a few a second, and when one becomes readable it says so in chat and on the bell (*Revealed*). An item moves to *Out now* once it is seen: an AH price, a bag, a vendor, your loot, a chat link, or other TOF players' finds.
+
+**Share your finds.** TOF keeps what you see that its data has no source for: Forever items you loot (and from which NPC or chest), boss kills and the loot each gave, vendor prices, recipes the profession window reads differently, items revealed to you. *Copy your finds* on the Coming soon page makes one line; paste it in the [Share your finds form](https://github.com/loopiey/TomeOfForever/issues/new?template=finds.yml) on GitHub. A workflow adds everyone's up (`tools/ingest_finds.py`, into `tools/finds.json`) and opens a pull request with the new data. No character or realm names are in the line.
+
 **From chat to TOF.**
 - Shift-click an item or quest link in chat (with the chat box closed) to open it here.
 - Right-click a player's name in chat and pick **Answer with TOF**: *Share* then whispers them.
@@ -91,6 +95,7 @@ Each line shows need, have, what buying costs, the verdict, and one line why. Se
 | `/db inventory` (or `/db bank`) | the Inventory tab: bags, bank and mail on every character |
 | `/db map clear` | take TOF's pins off the world map |
 | `/db prices` | the Prices tab, and how much AH price history is recorded |
+| `/db soon` | Coming soon: items in the game files nobody has seen yet, and your finds to share |
 | `/db settings` | the Settings tab |
 | `/db plan show` / `hide` | show or hide the Planner tracker on your screen |
 | `/db plan clear` | remove everything from the Planner |
@@ -114,6 +119,7 @@ Each line shows need, have, what buying costs, the verdict, and one line why. Se
 - Other drop chances: the [CMaNGOS classic world database](https://github.com/cmangos/classic-db) (GPL-3.0), in `TomeOfForever_Drops`. Regenerate with `python tools/gen_drops.py`. World event and holiday drops are left out.
 - Recipes, item classes and vendor prices: the WoW Forever client tables (build 1.60.1.71346) via [wago.tools](https://wago.tools). Game data © Blizzard Entertainment. Regenerate them with `python tools/gen_recipes.py` (set `BUILD` for a new client). A GitHub workflow (`.github/workflows/data-watch.yml`, `tools/data_watch.py`) checks wago.tools every day and opens a pull request with the new data and what changed when a new client build is out.
 - Which items vendors sell: data from [Efficient Games](https://efficient.games) ([EG Link output](https://github.com/JIVESCORP/eg-link-output-wowf)), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), reduced to item IDs and prices; and QuestieDB's vendor lists, at build time.
+- Coming soon (`Data/Soon.lua`, `python tools/gen_soon.py`): the client tables via wago.tools; which items the server sends and which items players looted or saw sold, from EG Link (CC BY 4.0, as above), reduced to item IDs and names; items with a source in QuestieDB, in [Polestar's forever-db](https://github.com/Polestar-Guides/polestar) (GPL-3.0) or in what TOF players shared are left out (build time only). The daily data watch makes it again with each new client build, the Finds workflow with each shared find.
 - Auction prices: Auctionator's public API, when installed.
 - Libraries, included unchanged under their own licenses: LibStub (public domain), CallbackHandler-1.0, LibDataBroker-1.1 and LibDBIcon-1.0 (the minimap button).
 - Fonts: [Inter](https://github.com/rsms/inter) and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), SIL Open Font License 1.1 (see `Fonts/`).

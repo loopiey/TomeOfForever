@@ -781,11 +781,32 @@ local function itemPage(id, state)
     if #bought > 10 then note(rows, ("%d more on the Prices tab, Bought."):format(#bought - 10)) end
   end
 
+  -- what you found yourself (Core/Finds.lua): looted from which NPCs and objects
+  local find = ns.Finds and ns.Finds.Item(id)
+  if find and find.from then
+    local list = {}
+    for where, n in pairs(find.from) do
+      local kind, wid = where:match("^(%a)(%d+)$")
+      wid = tonumber(wid)
+      local e = wid and (kind == "n" and D.Npc(wid) and npcEntry(wid, "You looted", n)
+        or kind == "o" and D.Object(wid) and objectEntry(wid, "You looted", n))
+      list[#list + 1] = e or { type = "entry", kind = "info", id = 0, name = (kind == "n" and "NPC #" or "Object #") .. tostring(wid),
+        detail = dim("not in QuestieDB yet"), tag = "You looted", num = n }
+    end
+    section(rows, "You looted it from", #list, "your loot windows")
+    for _, e in ipairs(list) do rows[#rows + 1] = e end
+    found = found + #list
+  end
+
   if found == 0 and not crafted and not gather then
     local at = 1
+    local soon = ns.Soon and ns.Soon.Info(id)
+    local seen = soon and ns.Soon.Seen(id)
     table.insert(rows, at, { type = "section", text = "Sources" })
-    table.insert(rows, at + 1, { type = "note", text = info.known
-      and "No drop, vendor, quest or recipe source known. It may be a world drop."
+    table.insert(rows, at + 1, { type = "note", text = (soon and not seen)
+      and "Coming soon: in the game files, not seen in the game yet. Seen it? Your finds are on the Coming soon page."
+      or (soon and ("Seen in the game (" .. (ns.Soon.SEEN_TEXT[seen] or seen) .. "); no source known yet."))
+      or (info.known and "No drop, vendor, quest or recipe source known. It may be a world drop.")
       or "QuestieDB doesn't know this item. It may be new in Forever." })
     if #rows > 2 then table.insert(rows, at + 2, { type = "spacer" }) end
   end
@@ -1915,8 +1936,152 @@ local function craftersPage()
   return page
 end
 
+---------------------------------------------------------------------------------------------------------------------
+-- Coming soon (Core/Soon.lua): in the game files, not seen in the game yet; and your finds to share (Core/Finds.lua)
+---------------------------------------------------------------------------------------------------------------------
+local SOON_GROUPS = {   -- item class -> section; the rest is Other
+  { cls = 2, label = "Weapons" }, { cls = 4, label = "Armor" }, { cls = 9, label = "Recipes" },
+  { cls = 12, label = "Quest items" },
+}
+local function soonGroup(cls)
+  for i, g in ipairs(SOON_GROUPS) do if g.cls == cls then return i end end
+  return #SOON_GROUPS + 1
+end
+local function soonEntry(id, info, detailExtra)
+  local name = R.ItemName(id) or info.name or ("Item #" .. id)
+  local bits = {}
+  local _, itemType, subType, equipLoc = U.GetItemInfoInstant(id)
+  if subType and subType ~= itemType then bits[#bits + 1] = subType elseif itemType then bits[#bits + 1] = itemType end
+  if equipLoc and equipLoc ~= "" and _G[equipLoc] then bits[#bits + 1] = _G[equipLoc] end
+  if info.ilvl and info.ilvl > 1 then bits[#bits + 1] = "ilvl " .. info.ilvl end
+  if info.req and info.req > 1 then bits[#bits + 1] = "req " .. info.req end
+  if detailExtra then bits[#bits + 1] = detailExtra end
+  return { type = "entry", kind = "item", id = id, name = name, detail = table.concat(bits, " · "),
+    tag = info.new and "New" or nil }
+end
+
+P.SOON_FILTERS = { { "all", "All" }, { "mine", "For your class" }, { "new", "New this patch" } }
+
+local function soonPage(_, state)
+  state = state or {}
+  local SN, F = ns.Soon, ns.Finds
+  local d = SN.Data()
+  local page = { kind = "soon", id = 0, title = "Coming soon", titleHex = "e6e8ec", rows = {}, noShare = true,
+    iconTexture = ns.ICONS.soon }
+  local rows = page.rows
+  if not d then
+    note(rows, "The Coming soon data isn't installed.", "warn")
+    return page
+  end
+  page.subtitle = "In the game files, not seen in the game yet · build " .. tostring(d.build)
+  local filter = state and state.soonFilter or "all"
+
+  local out, groups, unfinished, counts = {}, {}, {}, { all = 0, mine = 0, new = 0 }
+  local function add(id, info)
+    local how = SN.Seen(id)
+    if how then out[#out + 1] = { id = id, info = info, how = how } return end
+    counts.all = counts.all + 1
+    local mine = SN.ForMe(info.classes)
+    if mine then counts.mine = counts.mine + 1 end
+    if info.new then counts.new = counts.new + 1 end
+    if (filter == "mine" and not mine) or (filter == "new" and not info.new) then return end
+    if info.kind == "files" and (info.ilvl or 0) <= 1 and (info.q or 0) == 0 then
+      unfinished[#unfinished + 1] = { id = id, info = info }
+    else
+      local g = soonGroup(info.cls)
+      groups[g] = groups[g] or {}
+      table.insert(groups[g], { id = id, info = info })
+    end
+  end
+  for id in pairs(d.items) do add(id, SN.Info(id)) end
+  for id in pairs(d.server) do add(id, SN.Info(id)) end
+  local function byLevel(a, b)
+    local la, lb = a.info.ilvl or 0, b.info.ilvl or 0
+    if la ~= lb then return la > lb end
+    return (a.info.name or "") < (b.info.name or "")
+  end
+
+  local opts = {}
+  for _, f in ipairs(P.SOON_FILTERS) do
+    if f[1] ~= "new" or counts.new > 0 or filter == "new" then
+      opts[#opts + 1] = { key = f[1], label = f[2], count = counts[f[1]] }
+    end
+  end
+  rows[#rows + 1] = { type = "filter", key = "soon", value = filter, options = opts,
+    onPick = function(k) state.soonFilter = k end }
+
+  -- revealed here: locked until the server sent them
+  local news = SN.News()
+  if #news > 0 then
+    section(rows, "Revealed", #news, "the server sent these lately")
+    for _, n in ipairs(news) do
+      rows[#rows + 1] = soonEntry(n.id, { name = n.name }, "revealed " .. (ns.Inventory.Ago(n.at) or "now"))
+    end
+  end
+  if #out > 0 then
+    table.sort(out, byLevel)
+    section(rows, "Out now", #out, "seen in the game since this data")
+    for _, o in ipairs(out) do
+      local text = SN.SEEN_TEXT[o.how]
+      local find = o.how == "found" and F.Item(o.id)
+      if find and SN.HOW_TEXT[find.how] then text = SN.HOW_TEXT[find.how] end
+      local shared = o.how == "shared" and d.seen[o.id]
+      if shared and SN.HOW_TEXT[shared[1]] then
+        text = ("%s · %d TOF player%s"):format(SN.HOW_TEXT[shared[1]], shared[2], shared[2] == 1 and "" or "s")
+      end
+      rows[#rows + 1] = soonEntry(o.id, o.info, text)
+    end
+  end
+  for g = 1, #SOON_GROUPS + 1 do
+    local list = groups[g]
+    if list then
+      table.sort(list, byLevel)
+      section(rows, SOON_GROUPS[g] and SOON_GROUPS[g].label or "Other", #list)
+      for _, e in ipairs(list) do rows[#rows + 1] = soonEntry(e.id, e.info, e.info.kind == "server" and "sent by the server" or nil) end
+    end
+  end
+  if #unfinished > 0 then
+    table.sort(unfinished, byLevel)
+    section(rows, "Unfinished", #unfinished, "no stats yet")
+    for _, e in ipairs(unfinished) do rows[#rows + 1] = soonEntry(e.id, e.info) end
+  end
+  if counts.all == 0 then note(rows, "Nothing left: everything in the files has been seen.") end
+
+  -- locked: asked about once a day
+  local locked = #d.locked
+  for id in pairs(SN.Revealed()) do if SN.Info(id) and SN.Info(id).kind == "locked" then locked = locked - 1 end end
+  if locked > 0 then
+    section(rows, "Locked", locked, "details encrypted or held back")
+    local asking, left = SN.Asking()
+    rows[#rows + 1] = { type = "entry", kind = "info", id = 0, name = asking and "Asking the server" or "Ask the server now",
+      icon = ns.ICONS.search,
+      detail = dim(asking and (left .. " left") or "TOF asks once a day; the bell says when one is revealed"),
+      onClick = function() SN.StartAsking(true) end }
+  end
+
+  -- your finds: one line to paste in a GitHub issue
+  local n = F.Counts()
+  section(rows, "Share your finds", n.total, "makes TOF's data better for everyone")
+  local bits = {}
+  local function count(v, one, many) if v > 0 then bits[#bits + 1] = v .. " " .. (v == 1 and one or many) end end
+  count(n.items, "item", "items")
+  count(n.bosses, "boss", "bosses")
+  count(n.vendors, "vendor price", "vendor prices")
+  count(n.recipes, "recipe", "recipes")
+  count(n.revealed, "revealed", "revealed")
+  local copied = F.Copied()
+  rows[#rows + 1] = { type = "entry", kind = "info", id = 0, name = "Copy your finds", icon = ns.ICONS.links,
+    detail = dim((#bits > 0 and table.concat(bits, ", ") or "nothing yet")
+      .. (copied and (" · copied " .. (ns.Inventory.Ago(copied) or "now")) or "")),
+    onClick = function()
+      ns.Welcome.ShowLink({ { "Your finds", F.Export() }, { "Paste it at", F.FORM } }, "Share your finds")
+    end }
+  note(rows, "Copy the line, open the link in a browser, paste it in the form. No character names in it.")
+  return page
+end
+
 local BUILDERS = { item = itemPage, npc = npcPage, object = objectPage, quest = questPage, bank = bankPage, prices = pricesPage,
-  settings = settingsPage, chars = charsPage, notifs = notifsPage, crafters = craftersPage }
+  settings = settingsPage, chars = charsPage, notifs = notifsPage, crafters = craftersPage, soon = soonPage }
 
 -- state: per page view state (craft tree open/closed, chosen recipe); kept by the view
 function P.Build(kind, id, state)

@@ -1037,6 +1037,7 @@ function V.Create(parent)
     if page and (page.tree or page.kind == "bank" or page.kind == "chars") then f:Reload() end
   end)
   ns.Listen("NOTIFY_CHANGED", function() if page and page.kind == "notifs" then f:Reload() end end)
+  ns.Listen("SOON_CHANGED", function() if page and page.kind == "soon" and f:IsVisible() then f:Reload() end end)
   local function craftersChanged()
     if page and f:IsVisible() and (page.kind == "crafters" or (page.kind == "item" and page.recipe)) then f:Reload() end
   end

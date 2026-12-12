@@ -165,7 +165,8 @@ local function build()
   -- the start page: cards that lead to the tabs; the book in the title bar shows it again
   win.welcome = ns.Welcome.Create(win.body, function(tab, spec)
     win.tabs:Select(tab)
-    if spec.title == "Map" or tab == "search" then win.search:Focus() end
+    if spec.page then win.detail:ShowPage(spec.page, 0, true)   -- a page of its own in the Search tab (Coming soon)
+    elseif spec.title == "Map" or tab == "search" then win.search:Focus() end
   end)
   win.welcome:SetAllPoints(win.body)
   function win.ShowWelcome() win.tabs:Select("welcome") end
@@ -330,6 +331,14 @@ function UI.ShowNotifications()
   if not ready() then return end
   win:Show()
   win.tabs:Select("notifs")
+end
+
+-- the Coming soon page (Views/Pages.lua)
+function UI.ShowSoon()
+  if not ready() then return end
+  win:Show()
+  searchTab()
+  win.detail:ShowPage("soon", 0, true)
 end
 
 -- a tab by its key ("prices", "bank", "chars", ...)

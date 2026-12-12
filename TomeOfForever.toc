@@ -26,6 +26,7 @@ Core\Drops.lua
 Core\Index.lua
 Data\Recipes.lua
 Data\Wings.lua
+Data\Soon.lua
 Core\Recipes.lua
 Core\Inventory.lua
 Core\Mailbox.lua
@@ -41,6 +42,8 @@ Core\Goals.lua
 Core\Planner.lua
 Core\Crafting.lua
 Core\Pins.lua
+Core\Soon.lua
+Core\Finds.lua
 Core\API.lua
 
 UI\Theme.lua

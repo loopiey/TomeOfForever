@@ -110,7 +110,7 @@ end
 
 -- An item name even when QuestieDB doesn't have it (Forever-only reagents)
 function R.ItemName(itemID)
-  return D.Name("item", itemID) or load().names[itemID]
+  return D.Name("item", itemID) or load().names[itemID] or (ns.Soon and ns.Soon.Name(itemID))
 end
 
 ---------------------------------------------------------------------------------------------------------------------

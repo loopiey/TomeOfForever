@@ -1,5 +1,5 @@
 # Every day: is there a newer WoW Forever client build on wago.tools than Data/Recipes.lua's? Then regenerate the
-# recipe data for it and open a pull request that lists what changed, recipe by recipe. Nothing is merged or released
+# recipe data and the Coming soon data (Data/Soon.lua) for it and open a pull request that lists what changed, recipe by recipe. Nothing is merged or released
 # here: the pull request is tested in game first.
 name: Data watch
 
@@ -31,14 +31,18 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: QuestieDB's vendor lists (build time only)
+      - name: QuestieDB and forever-db (build time only)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p "$RUNNER_TEMP/qdb"
+          mkdir -p "$RUNNER_TEMP/qdb" "$RUNNER_TEMP/fdb"
           gh release download -R Questie/QuestieDB --pattern '*-Forever.zip' -D "$RUNNER_TEMP/qdb"
           unzip -q "$RUNNER_TEMP"/qdb/*.zip -d "$RUNNER_TEMP/qdb"
           echo "QDB_TOC=$(find "$RUNNER_TEMP/qdb" -name QuestieDB_Forever.toc | head -n 1)" >> "$GITHUB_ENV"
+          TAG=$(gh release list -R Polestar-Guides/polestar --limit 50 --json tagName --jq '[.[].tagName | select(startswith("data-v"))][0]')
+          gh release download "$TAG" -R Polestar-Guides/polestar --pattern 'forever-db-*.zip' -D "$RUNNER_TEMP/fdb"
+          unzip -q "$RUNNER_TEMP"/fdb/*.zip -d "$RUNNER_TEMP/fdb"
+          echo "FDB=$(dirname "$(find "$RUNNER_TEMP/fdb" -name item_source.jsonl | head -n 1)")/.." >> "$GITHUB_ENV"
 
       - name: Check for a new build and regenerate
         id: watch
@@ -47,11 +51,16 @@ jobs:
           if [ "${{ inputs.force }}" = "true" ]; then FORCE="--force"; fi
           python tools/data_watch.py $FORCE -- --questiedb "$QDB_TOC"
 
+      - name: Coming soon data for the same build
+        if: steps.watch.outputs.changed == 'true'
+        run: python tools/gen_soon.py --build "${{ steps.watch.outputs.build }}" --questiedb "$QDB_TOC" --forever-db "$FDB"
+
       - name: Check the Lua
         if: steps.watch.outputs.changed == 'true'
         run: |
           sudo apt-get install -y -qq lua5.1 > /dev/null
           luac5.1 -p Data/Recipes.lua
+          luac5.1 -p Data/Soon.lua
 
       - name: Open a pull request
         if: steps.watch.outputs.changed == 'true'
@@ -67,7 +76,7 @@ jobs:
           git config user.email "41898099+github-actions[bot]@users.noreply.github.com"
           git switch -c "$BRANCH"
           sed -i "s/^BUILD = \".*\"/BUILD = \"$BUILD\"/" tools/gen_recipes.py
-          git add Data/Recipes.lua tools/gen_recipes.py
+          git add Data/Recipes.lua Data/Soon.lua tools/gen_recipes.py
           git commit -q -m "Recipe data for client build $BUILD"
           git push -q origin "$BRANCH"
           {

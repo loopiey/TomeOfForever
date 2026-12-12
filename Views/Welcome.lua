@@ -33,6 +33,8 @@ local CARDS = {
     text = "Reagents running low, cooldowns ready, price alerts. A bell on your screen counts them." },
   { tab = "settings", icon = ns.ICONS.settings, title = "Settings",
     text = "Map pins, chat links, tooltips, the bell, guild sharing, AH prices." },
+  { tab = "search", page = "soon", icon = ns.ICONS.soon, title = "Coming soon",
+    text = "Items in the game files that nobody has seen in the game yet. Share what you find." },
   { link = W.LINKS, icon = ns.ICONS.links, title = "Updates",
     text = "New versions of Tome of Forever, on CurseForge and GitHub." },
   { bug = true, icon = ns.ICONS.bug, title = "Report a bug",
@@ -80,6 +82,7 @@ function W.ShowLink(links, title)
       box:SetPoint("RIGHT", -16, 0)
       box:SetHeight(28)
       box:SetAutoFocus(false)
+      box:SetMaxLetters(0)   -- a long line to copy (your finds)
       box:SetFontObject(T.Font("mono", 12))
       box:SetTextColor(C.text[1], C.text[2], C.text[3])
       box:SetTextInsets(8, 8, 0, 0)

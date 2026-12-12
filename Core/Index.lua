@@ -54,6 +54,18 @@ local function buildNames()
       end
     end
   end
+  -- Coming soon (Core/Soon.lua): Forever's items QuestieDB doesn't have yet
+  local bucket = I.names.item
+  if bucket and ns.Soon then
+    ns.Soon.EachNamed(function(id, name)
+      if not D.Get("item", id, "name") and not skipName(name) then
+        local n = bucket.n + 1
+        bucket.n = n
+        bucket.ids[n] = id
+        bucket.lower[n] = strlower(name)
+      end
+    end)
+  end
   I.progress = 1
 end
 

@@ -119,6 +119,12 @@ function U.ItemQuality(id)
   return q
 end
 
+-- the game's build number (71309 of "1.60.1.71309")
+function U.GameBuild()
+  local _, build = GetBuildInfo()
+  return tonumber(tostring(build or ""):match("(%d+)$") or "")
+end
+
 function U.ItemLink(id)
   local _, link = GetItemInfo(id)
   return link

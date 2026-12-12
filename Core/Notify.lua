@@ -72,6 +72,7 @@ N.KINDS = {
   { key = "alerts", label = "Price alerts" },
   { key = "mail", label = "Mail about to run out" },
   { key = "requests", label = "Craft requests for your recipes" },
+  { key = "revealed", label = "Items revealed in the game files" },
 }
 
 function N.On(key)
@@ -153,6 +154,13 @@ function N.List()
         key = ("req:%s:%s:%d"):format(tostring(q.from), tostring(q.rid), q.at or 0),
         text = ("%s wanted by %s%s."):format((item and R.ItemName(item)) or (rec and rec.name) or "A craft", q.from,
           (q.fee and q.fee > 0) and (", fee " .. R.Money(q.fee)) or "") }
+    end
+  end
+  -- locked items the server sent lately (Core/Soon.lua)
+  if N.On("revealed") and ns.Soon then
+    for _, r in ipairs(ns.Soon.News()) do
+      out[#out + 1] = { icon = U.ItemIcon(r.id), open = { "item", r.id }, kind = "revealed", key = "revealed:" .. r.id,
+        text = ("Revealed in the game files: %s."):format(R.ItemName(r.id) or r.name or ("Item " .. r.id)) }
     end
   end
   -- the ones you dismissed (x on the Notifications tab) stay away until what they say changes: a new key

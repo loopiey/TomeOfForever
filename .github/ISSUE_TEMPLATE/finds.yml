@@ -1,0 +1,26 @@
+name: Share your finds
+description: Paste the line Tome of Forever made of what you found in the game. It goes into TOF's data for everyone.
+title: "Finds"
+labels: ["finds"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        In the game: **/db soon**, then **Share your finds**, then **Copy your finds**. Press Ctrl+C there, and Ctrl+V below.
+
+        The line holds item, NPC and boss IDs, kill and drop counts, vendor prices and recipe reagents. It has no character or realm names. Everything posted here is public.
+
+        Send a new one whenever you like: TOF keeps adding to the same line, and only your highest counts are used, so nothing is counted twice.
+  - type: textarea
+    id: finds
+    attributes:
+      label: Your finds
+      description: The whole line, starting with TOF1;
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything to add? (optional)
+      description: Where you were, what you killed, anything odd.
