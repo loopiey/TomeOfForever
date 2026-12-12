@@ -22,7 +22,7 @@ PN.TYPES = {
 }
 PN.AREA_SIZE = 56
 
--- settings: style, size and opacity. Small (a 4 px dot, like Questie's) is the default.
+-- settings: style, size and opacity. Small (a 4 px dot) is the default.
 PN.SIZES = { small = 0.42, medium = 0.55, large = 0.7 }
 PN.OPACITY = { [60] = 0.6, [80] = 0.8, [100] = 1 }
 function PN.Style() return (ns.db and ns.db.pinStyle) or "dots" end

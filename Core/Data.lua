@@ -1,25 +1,25 @@
--- Read-only access to QuestieDB (items, NPCs, objects, quests). Never writes to QuestieDB or Questie's saved data.
--- Field names come from QuestieDB's public schema (contract 4); every read goes through Entity.Get / GetAll.
+-- Read-only access to the database addon (items, NPCs, objects, quests). Never writes to it or its saved data.
+-- Field names come from the database's public schema (contract 4); every read goes through Entity.Get / GetAll.
 local _, ns = ...
 
 local D = {}
 ns.Data = D
 
 local CONTRACT = 4
-local Q                       -- LibQuestieDB
+local Q                       -- the database library
 local DB = {}                 -- kind -> entity
 D.KINDS = { "item", "npc", "object", "quest" }
 
 function D.Init()
   Q = _G.LibQuestieDB
-  if not Q or not Q.RequireContract then return false, "QuestieDB is not loaded." end
+  if not Q or not Q.RequireContract then return false, "TOF's database addon is not loaded." end
   local ok, msg = Q.RequireContract(CONTRACT)
   if not ok then return false, msg end
   DB.item, DB.npc, DB.object, DB.quest = Q.Item, Q.Npc, Q.Object, Q.Quest
-  if not (DB.item and DB.npc and DB.object and DB.quest) then return false, "QuestieDB has no entity tables." end
+  if not (DB.item and DB.npc and DB.object and DB.quest) then return false, "TOF's database addon has no entity tables." end
   D.ready = true
   local meta = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
-  D.questieVersion = meta(Q.addonName or "QuestieDB", "Version")
+  D.dbVersion = meta(Q.addonName or "QuestieDB", "Version")
   return true
 end
 
@@ -42,8 +42,8 @@ local function liveName(id)
   if type(name) == "string" and name ~= "" and ns.Util.Readable(name) then return name end
 end
 
--- Items: the game's name first, then one it gave before (ns.db.itemNames: where it differs from QuestieDB's, kept
--- across sessions), then QuestieDB's. QuestieDB's names are Classic's; the game has Forever's.
+-- Items: the game's name first, then one it gave before (ns.db.itemNames: where it differs from the database's, kept
+-- across sessions), then the database's. Its names are Classic's; the game has Forever's.
 function D.Name(kind, id)
   if kind == "item" and type(id) == "number" then
     local name = liveName(id) or (ns.db and ns.db.itemNames and ns.db.itemNames[id]) or D.Get(kind, id, "name")
@@ -56,7 +56,7 @@ function D.Name(kind, id)
   return name
 end
 
--- An item the game loaded: when its name isn't QuestieDB's, keep it (search finds it by it from then on)
+-- An item the game loaded: when its name isn't the database's, keep it (search finds it by it from then on)
 ns.On("GET_ITEM_INFO_RECEIVED", function(_, id, ok)
   if ok == false or type(id) ~= "number" or not ns.db then return end
   local live = liveName(id)
@@ -70,7 +70,7 @@ ns.On("GET_ITEM_INFO_RECEIVED", function(_, id, ok)
       if ns.Index and ns.Index.AddName then ns.Index.AddName("item", id, live) end
     end
   elseif kept then
-    ns.db.itemNames[id] = nil   -- the same again (QuestieDB caught up)
+    ns.db.itemNames[id] = nil   -- the same again (the database caught up)
   end
 end)
 
@@ -80,7 +80,7 @@ end)
 local zoneNames = {}
 local dungeonByArea
 
--- QuestieDB's dungeon list: area (and its alternative areas) -> { name, zone, x, y } (the entrance, when known)
+-- The database's dungeon list: area (and its alternative areas) -> { name, zone, x, y } (the entrance, when known)
 local function dungeonInfo(areaId)
   if not dungeonByArea then
     dungeonByArea = {}
@@ -114,8 +114,8 @@ function D.Dungeon(areaId)
   return d.name, d.zone, d.x, d.y
 end
 
--- QuestieDB zone (AreaTable) IDs to the client's map IDs, for map pins: QuestieDB's own tables, decoded once.
--- Spawn coordinates are percentages of that map (QuestieDB stores them for Forever already).
+-- Zone (AreaTable) IDs to the client's map IDs, for map pins: the database's own tables, decoded once.
+-- Spawn coordinates are percentages of that map (the database stores them for Forever already).
 local uiMapByArea
 local function decodeTable(v)
   if type(v) == "table" then return v end
@@ -207,7 +207,7 @@ end
 
 function D.IsDungeon(areaId) return type(areaId) == "number" and dungeonName(areaId) ~= nil end
 
--- "boss", "elite" or "normal", for the drop filter. QuestieDB's rank 3 is a boss. Dungeon bosses are mostly
+-- "boss", "elite" or "normal", for the drop filter. Rank 3 is a boss. Dungeon bosses are mostly
 -- filed as elite, so an elite in a dungeon with a single spawn counts as a boss too (trash comes in packs).
 -- Rares that aren't elite are soloable: normal.
 local npcClass = {}
@@ -269,7 +269,7 @@ local ITEM_FIELDS = { "npcDrops", "objectDrops", "itemDrops", "startQuest", "que
 -- Raids: none is out on Forever yet, so what drops in them is left out everywhere (item pages, the Planner, map
 -- pins, tooltips, chat shares). Molten Core, Onyxia's Lair, Blackwing Lair, Zul'Gurub, both Ahn'Qiraj, Naxxramas.
 D.RAIDS = { [2717] = true, [2159] = true, [2677] = true, [1977] = true, [3429] = true, [3428] = true, [3456] = true,
-  [10040] = true, [10041] = true, [10062] = true, [10063] = true, [10064] = true, [10065] = true, [10066] = true }  -- (and the areas QuestieDB gives AQ40's and Naxxramas's wings)
+  [10040] = true, [10041] = true, [10062] = true, [10063] = true, [10064] = true, [10065] = true, [10066] = true }  -- (and the areas the database gives AQ40's and Naxxramas's wings)
 
 local inRaid = { npc = {}, object = {} }
 function D.InRaid(kind, id)
@@ -320,7 +320,7 @@ function D.Item(id)
   return info
 end
 
--- Drop chance in percent and where it comes from: Wowhead's (carried by QuestieDB, quest items only) first, else
+-- Drop chance in percent and where it comes from: Wowhead's (carried by the database, quest items only) first, else
 -- the CMaNGOS database (Core/Drops.lua). nil when neither knows.
 local wowheadRate
 function D.DropRate(itemId, npcId)
@@ -345,7 +345,7 @@ function D.ContainerDropRate(itemId, boxId)
   return nil
 end
 
--- QuestieDB's drop chances (Wowhead data for quest items), decoded once on first use.
+-- The database's drop chances (Wowhead data for quest items), decoded once on first use.
 local dropRates
 function wowheadRate(itemId, npcId)
   if dropRates == nil then

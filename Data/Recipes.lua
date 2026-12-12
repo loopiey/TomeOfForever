@@ -3,7 +3,7 @@
 -- ItemEffect, ItemXItemEffect, ItemSparse, Item, SpellCastingRequirements, SpellFocusObject.
 -- Game data (c) Blizzard Entertainment.
 -- Which items vendors sell: data from Efficient Games (https://efficient.games), licensed under CC BY 4.0,
--- reduced to item IDs and prices; and QuestieDB's vendor lists.
+-- reduced to item IDs and prices; and the database addon's vendor lists.
 -- recipes=2506 crafted_items=2499 teaching_items=2010 vendor_prices=2736
 -- recipes[spellID] = { skill, rank (to learn; nil = trainer, unknown), yellow, grey, cd (seconds),
 --   machine (the camp machine's itemID), reagents = {{itemID, count}...}, out = {itemID, count},

@@ -54,7 +54,7 @@ local function buildNames()
       end
     end
   end
-  -- Coming soon (Core/Soon.lua): Forever's items QuestieDB doesn't have yet
+  -- Coming soon (Core/Soon.lua): Forever's items the database doesn't have yet
   local bucket = I.names.item
   if bucket and ns.Soon then
     ns.Soon.EachNamed(function(id, name)

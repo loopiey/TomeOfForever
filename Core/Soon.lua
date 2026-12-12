@@ -76,7 +76,7 @@ local function held(id)
   return false
 end
 
--- QuestieDB doesn't change while the game runs: asked once per item
+-- The database doesn't change while the game runs: asked once per item
 local sourceKnown = {}
 local function hasSource(id)
   local v = sourceKnown[id]
@@ -92,10 +92,10 @@ local function hasSource(id)
   if ns.Data.ready then sourceKnown[id] = v end
   return v
 end
-SN.HasSource = hasSource   -- QuestieDB knows a drop, vendor or quest for it
+SN.HasSource = hasSource   -- the database knows a drop, vendor or quest for it
 
 -- How it was seen in the game, or nil: "shared" (TOF players' finds, in the data), "found" (yours: loot, chat, a
--- vendor), "ah", "bags", "source" (QuestieDB knows a source now). Second value: the find, when there is one.
+-- vendor), "ah", "bags", "source" (the database knows a source now). Second value: the find, when there is one.
 function SN.Seen(id)
   local d = load()
   if d and d.seen[id] then return "shared", d.seen[id] end
@@ -109,7 +109,7 @@ function SN.Seen(id)
 end
 
 SN.SEEN_TEXT = {
-  shared = "seen by TOF players", found = "you saw it", ah = "on the AH", bags = "in your bags", source = "QuestieDB has a source",
+  shared = "seen by TOF players", found = "you saw it", ah = "on the AH", bags = "in your bags", source = "a source is known",
 }
 SN.HOW_TEXT = { loot = "looted", chat = "linked in chat", vendor = "sold by a vendor", boss = "boss loot", revealed = "revealed" }
 

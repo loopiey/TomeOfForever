@@ -924,7 +924,7 @@ function V.Create(parent)
     f.colWidths = columnWidths(page and page.rows or {}, drawnWidth)
     if not page then
       page = { kind = kind, id = id, title = "Not found", titleHex = "e6e8ec", subtitle = kind .. " #" .. id,
-        rows = { { type = "note", text = "QuestieDB has nothing under this ID." } }, shape = { kind = kind } }
+        rows = { { type = "note", text = "Nothing under this ID." } }, shape = { kind = kind } }
       if kind == "item" then page.shape = nil end
     end
     priced = pricePanel:SetItem(page.kind == "item" and page.id or nil) and true or false

@@ -176,7 +176,7 @@ function V.Create(parent)
   end
 
   local function setStatus(n)
-    if not D.ready then status:SetText("QuestieDB is missing.") return end
+    if not D.ready then status:SetText("TOF's database addon is missing.") return end
     local bits = {}
     if not I.ready then bits[#bits + 1] = ("Indexing %d%%"):format(math.floor((I.progress or 0) * 100)) end
     if query ~= "" then

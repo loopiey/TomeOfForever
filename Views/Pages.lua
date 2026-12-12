@@ -29,7 +29,7 @@ end
 P.Pct = pct
 
 -- where a drop chance comes from, for the row's tooltip
-local SOURCE_TIP = { Wowhead = "Source: Wowhead", CMaNGOS = "Source: CMaNGOS", QuestieDB = "Source: QuestieDB",
+local SOURCE_TIP = { Wowhead = "Source: Wowhead", CMaNGOS = "Source: CMaNGOS", DB = "Source: TOF's database",
   mine = "Source: your openings", guild = "Source: guild openings", both = "Source: your and guild openings" }
 local function withRate(e, rate, source)
   if e and rate then e.num = pct(rate); e.tip = SOURCE_TIP[source] end
@@ -545,7 +545,7 @@ function P.PriceLine(id)
   return table.concat(bits, " · ")
 end
 
--- What a container item holds: QuestieDB's list, CMaNGOS's chances, and what you got opening it. Best first.
+-- What a container item holds: the database's list, CMaNGOS's chances, and what you got opening it. Best first.
 local function containsRows(rows, id, page)
   local list, seen = {}, {}
   local function add(it) if not seen[it] then seen[it] = true; list[#list + 1] = it end end
@@ -596,7 +596,7 @@ local function containsRows(rows, id, page)
         local a, b = own and own.items[it], guild and guild.items[it]
         e.tip = (a and b and SOURCE_TIP.both) or (b and SOURCE_TIP.guild) or SOURCE_TIP.mine
       else
-        e.tip = SOURCE_TIP.QuestieDB
+        e.tip = SOURCE_TIP.DB
       end
       rows[#rows + 1] = e
       n = n + 1
@@ -630,7 +630,7 @@ local function itemPage(id, state)
       local n = addAll(rows, objects, objectEntry, gather == "herb" and "Herb" or "Ore")
       if n == 0 then note(rows, (gather == "herb" and "Picked from herbs with Herbalism." or "Mined from veins with Mining.")) end
     elseif gather == "skin" then
-      note(rows, "Skinned from beasts with Skinning. Which beasts isn't in QuestieDB; look at beasts of the right level.")
+      note(rows, "Skinned from beasts with Skinning. Which beasts isn't known; look at beasts of the right level.")
     elseif gather == "de" then
       note(rows, "Disenchant uncommon or better items with Enchanting, or buy it.")
     end
@@ -791,7 +791,7 @@ local function itemPage(id, state)
       local e = wid and (kind == "n" and D.Npc(wid) and npcEntry(wid, "You looted", n)
         or kind == "o" and D.Object(wid) and objectEntry(wid, "You looted", n))
       list[#list + 1] = e or { type = "entry", kind = "info", id = 0, name = (kind == "n" and "NPC #" or "Object #") .. tostring(wid),
-        detail = dim("not in QuestieDB yet"), tag = "You looted", num = n }
+        detail = dim("not in TOF's database yet"), tag = "You looted", num = n }
     end
     section(rows, "You looted it from", #list, "your loot windows")
     for _, e in ipairs(list) do rows[#rows + 1] = e end
@@ -807,7 +807,7 @@ local function itemPage(id, state)
       and "Coming soon: in the game files, not seen in the game yet. Seen it? Your finds are on the Coming soon page."
       or (soon and ("Seen in the game (" .. (ns.Soon.SEEN_TEXT[seen] or seen) .. "); no source known yet."))
       or (info.known and "No drop, vendor, quest or recipe source known. It may be a world drop.")
-      or "QuestieDB doesn't know this item. It may be new in Forever." })
+      or "TOF's database doesn't know this item. It may be new in Forever." })
     if #rows > 2 then table.insert(rows, at + 2, { type = "spacer" }) end
   end
   return page
@@ -839,7 +839,7 @@ local function npcPage(id)
       local text = price and (R.Money(price) .. (count > 1 and (" / " .. count) or "")) or nil
       return itemEntry(item, tag, text)
     end, "Vendor")
-    -- QuestieDB's list, plus what the CMaNGOS loot table adds at 0.5% or more (boss loot QuestieDB leaves out);
+    -- the database's list, plus what the CMaNGOS loot table adds at 0.5% or more (boss loot the database leaves out);
     -- the rarer world drops every mob of a level shares would bury the list
     local list, seen = {}, {}
     for _, it in ipairs(r.npcDrops[id] or {}) do
@@ -1774,7 +1774,7 @@ local function settingsPage()
     .. " Set one on an item's AH price panel; the Prices tab lists them under Alerts.")
 
   section(rows, "Drop chances")
-  note(rows, ns.Drops.Available() and "Wowhead's where QuestieDB has them (quest items), else the CMaNGOS database."
+  note(rows, ns.Drops.Available() and "Wowhead's where TOF's database has them (quest items), else the CMaNGOS database."
     or "Only Wowhead's (quest items): install the TomeOfForever_Drops folder for the rest.",
     ns.Drops.Available() and nil or "warn")
   return page

@@ -4,7 +4,7 @@
     python tools/gen_pins.py
 
 Media/Pins, the world map: circle.tga is a small dot with a thick dark ring (41% of the texture) and halo.tga the
-flat light disk drawn behind it, untinted (the look of Questie's pfQuest-style nodes); quest.tga "!" and questEnd.tga "?" quest marks; area.tga a soft patch for the "areas" style (many run
+flat light disk drawn behind it, untinted (the look of classic quest-helper nodes); quest.tga "!" and questEnd.tga "?" quest marks; area.tga a soft patch for the "areas" style (many run
 together into a region); glow.tga the soft ring shown on hover.
 Media/Icons, the lists: dot.tga (a mob), ring.tga (around an elite or rare mob: gold or silver) with disc.tga, an
 unoutlined fill, under it so the color runs right up to the ring, bag.tga (a vendor) with bagTie.tga, its rope, drawn over it in another color.
@@ -67,7 +67,7 @@ def shaded_disk(img, box):
 
 
 def circle():
-    """map dot, like Questie's: a small fill and a thick dark ring (41% of the texture); halo.tga goes behind it"""
+    """map dot: a small fill and a thick dark ring (41% of the texture); halo.tga goes behind it"""
     img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     r = S * 0.205

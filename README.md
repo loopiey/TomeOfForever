@@ -16,11 +16,11 @@ Open it with `/db` or the minimap button.
 
 **See where things come from.** Every item page lists its sources:
 - gathered: Herbalism, Mining, Skinning or Disenchant, with the herb or ore nodes
-- dropped by, with the chance per kill. Filter the list by Normal, Elite or Boss mobs. Hover a chance to see where it comes from: Wowhead's number (QuestieDB carries it for quest items) when there is one, else the CMaNGOS server database.
+- dropped by, with the chance per kill. Filter the list by Normal, Elite or Boss mobs. Hover a chance to see where it comes from: Wowhead's number (for quest items) when there is one, else the CMaNGOS server database.
 - sold by, with the price (every vendor item, from the game's own item table) and the faction that can shop there; a vendor's page prices everything it sells
 - quest reward
 - found in a chest or container, with the chance per opening
-- for a container (a crate, clam or lockbox): what's inside. From QuestieDB, from the CMaNGOS database for the classic ones, and from openings: TOF remembers what you got each time you open one (for the account) and shares it with your guild, whose TOF adds it up (kept apart from yours, shown as "x of n" openings). That fills in Forever's own crates that no database knows.
+- for a container (a crate, clam or lockbox): what's inside. From TOF's database, from the CMaNGOS database for the classic ones, and from openings: TOF remembers what you got each time you open one (for the account) and shares it with your guild, whose TOF adds it up (kept apart from yours, shown as "x of n" openings). That fills in Forever's own crates that no database knows.
 
 Mobs in the split dungeons name their wing: Dire Maul East, West or North, Lower or Upper Blackrock Spire, Stratholme Live or Undead, Maraudon Orange, Purple or Inner (from the CMaNGOS database's spawn positions, see `tools/gen_wings.py`).
 
@@ -105,7 +105,7 @@ Each line shows need, have, what buying costs, the verdict, and one line why. Se
 
 ## Install
 
-1. Install **QuestieDB** (required). It holds the NPC, object, item, quest and spawn data.
+1. Install TOF's required database addon (listed on TOF's CurseForge page; the CurseForge app installs it with TOF). It holds the NPC, object, item, quest and spawn data.
 2. Optional, recommended: **Auctionator**, for auction house prices.
 3. Put the `TomeOfForever` and `TomeOfForever_Drops` folders in `World of Warcraft\_forever_\Interface\AddOns`. TomeOfForever_Drops holds the drop chances; Tome of Forever loads it the first time it needs one, not at login.
 
@@ -115,11 +115,11 @@ Each line shows need, have, what buying costs, the verdict, and one line why. Se
 
 ## Data and credits
 
-- NPCs, objects, items, quests and spawns: [QuestieDB](https://github.com/Questie/QuestieDB) (GPL-3), read only. Its drop chances (Wowhead's, for quest items) come first.
+- NPCs, objects, items, quests and spawns: TOF's database addon, read only. Its drop chances (Wowhead's, for quest items) come first.
 - Other drop chances: the [CMaNGOS classic world database](https://github.com/cmangos/classic-db) (GPL-3.0), in `TomeOfForever_Drops`. Regenerate with `python tools/gen_drops.py`. World event and holiday drops are left out.
 - Recipes, item classes and vendor prices: the WoW Forever client tables (build 1.60.1.71346) via [wago.tools](https://wago.tools). Game data © Blizzard Entertainment. Regenerate them with `python tools/gen_recipes.py` (set `BUILD` for a new client). A GitHub workflow (`.github/workflows/data-watch.yml`, `tools/data_watch.py`) checks wago.tools every day and opens a pull request with the new data and what changed when a new client build is out.
-- Which items vendors sell: data from [Efficient Games](https://efficient.games) ([EG Link output](https://github.com/JIVESCORP/eg-link-output-wowf)), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), reduced to item IDs and prices; and QuestieDB's vendor lists, at build time.
-- Coming soon (`Data/Soon.lua`, `python tools/gen_soon.py`): the client tables via wago.tools; which items the server sends and which items players looted or saw sold, from EG Link (CC BY 4.0, as above), reduced to item IDs and names; items with a source in QuestieDB, in [Polestar's forever-db](https://github.com/Polestar-Guides/polestar) (GPL-3.0) or in what TOF players shared are left out (build time only). The daily data watch makes it again with each new client build, the Finds workflow with each shared find.
+- Which items vendors sell: data from [Efficient Games](https://efficient.games) ([EG Link output](https://github.com/JIVESCORP/eg-link-output-wowf)), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), reduced to item IDs and prices; and the database addon's vendor lists, at build time.
+- Coming soon (`Data/Soon.lua`, `python tools/gen_soon.py`): the client tables via wago.tools; which items the server sends and which items players looted or saw sold, from EG Link (CC BY 4.0, as above), reduced to item IDs and names; items with a source in the database addon, in [Polestar's forever-db](https://github.com/Polestar-Guides/polestar) (GPL-3.0) or in what TOF players shared are left out (build time only). The daily data watch makes it again with each new client build, the Finds workflow with each shared find.
 - Auction prices: Auctionator's public API, when installed.
 - Libraries, included unchanged under their own licenses: LibStub (public domain), CallbackHandler-1.0, LibDataBroker-1.1 and LibDBIcon-1.0 (the minimap button).
 - Fonts: [Inter](https://github.com/rsms/inter) and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), SIL Open Font License 1.1 (see `Fonts/`).

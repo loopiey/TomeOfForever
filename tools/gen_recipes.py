@@ -22,7 +22,7 @@ Which items a vendor sells (the addon shows a vendor price only for those), from
 neither at runtime:
   EG Link output (Efficient Games, CC BY 4.0, https://github.com/JIVESCORP/eg-link-output-wowf): the vendors players
                      recorded, every Forever build; also the price where the client tables have none
-  QuestieDB          field 14 of its baked TOC, when given (--questiedb, default ../QuestieDB/QuestieDB_Forever.toc)
+  the database addon  field 14 of its baked TOC, when given (--db-toc, default DB_TOC below)
 """
 import argparse
 import csv
@@ -36,6 +36,7 @@ from collections import defaultdict
 BUILD = "1.60.1.71346"
 EG_RAW = "https://raw.githubusercontent.com/JIVESCORP/eg-link-output-wowf/main/data/{path}"
 URL = "https://wago.tools/db2/{table}/csv?build={build}"
+DB_TOC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "QuestieDB", "QuestieDB_Forever.toc")
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "Data", "Recipes.lua")
 
@@ -123,12 +124,12 @@ def eg_vendor_items(fresh):
     return out
 
 
-def questie_vendor_items(toc):
-    """Items QuestieDB lists a vendor for (field 14 in its baked TOC metadata)."""
+def db_vendor_items(toc):
+    """Items the database addon lists a vendor for (field 14 in its baked TOC metadata)."""
     import re
     out = set()
     if not toc or not os.path.exists(toc):
-        print("QuestieDB not found: vendors from EG Link only", file=sys.stderr)
+        print("database addon not found: vendors from EG Link only", file=sys.stderr)
         return out
     for line in open(toc, encoding="utf-8", errors="replace"):
         m = re.match(r"^## X-Item-(\d+)-14: ", line)
@@ -153,8 +154,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--build", default=BUILD)
     ap.add_argument("--fresh", action="store_true")
-    ap.add_argument("--questiedb", default=os.path.join(HERE, "..", "..", "QuestieDB", "QuestieDB_Forever.toc"),
-                    help="QuestieDB_Forever.toc (optional: its vendor list)")
+    ap.add_argument("--db-toc", default=DB_TOC, help="the database addon's Forever TOC (optional: its vendor list)")
     ap.add_argument("--no-eglink", action="store_true", help="leave EG Link's vendors out (offline)")
     args = ap.parse_args()
     b, fresh = args.build, args.fresh
@@ -277,7 +277,7 @@ def main():
         wanted_items.add(r["out"][0])
     teacher_items = {i for s in teachers.values() for i in s}
     eg = {} if args.no_eglink else eg_vendor_items(fresh)
-    vendor_items = questie_vendor_items(args.questiedb) | set(eg)
+    vendor_items = db_vendor_items(args.db_toc) | set(eg)
     items = {}
     for r in rows(fetch("ItemSparse", b, fresh)):
         iid = int(r["ID"])
@@ -316,7 +316,7 @@ def main():
         elif eg.get(iid):
             buy[iid] = eg[iid]
 
-    # names for items QuestieDB may not know (Forever-only reagents); the game's name wins at runtime
+    # names for items the database may not know (Forever-only reagents); the game's name wins at runtime
     names = {iid: items[iid]["Display_lang"] for iid in sorted(wanted_items) if iid in items}
 
     # gathered materials by item class: Trade Goods (7) herb, metal & stone, leather, enchanting
@@ -336,7 +336,7 @@ def write(build, skill_names, parent, recipes, by_item, buy, names, gather, n_te
     w("-- ItemEffect, ItemXItemEffect, ItemSparse, Item, SpellCastingRequirements, SpellFocusObject.\n")
     w("-- Game data (c) Blizzard Entertainment.\n")
     w("-- Which items vendors sell: data from Efficient Games (https://efficient.games), licensed under CC BY 4.0,\n")
-    w("-- reduced to item IDs and prices; and QuestieDB's vendor lists.\n")
+    w("-- reduced to item IDs and prices; and the database addon's vendor lists.\n")
     w(f"-- recipes={len(recipes)} crafted_items={len(by_item)} teaching_items={n_teach} vendor_prices={len(buy)}\n")
     w("-- recipes[spellID] = { skill, rank (to learn; nil = trainer, unknown), yellow, grey, cd (seconds),\n")
     w("--   machine (the camp machine's itemID), reagents = {{itemID, count}...}, out = {itemID, count},\n")

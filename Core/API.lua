@@ -16,7 +16,7 @@ end
 
 local function isId(v) return type(v) == "number" and v > 0 and v % 1 == 0 end
 
---- true once QuestieDB is there and the right contract; every other call returns nil until then.
+--- true once the database addon is there with the right contract; every other call returns nil until then.
 function API.IsReady() return D.ready == true and not ns.disabled end
 
 --- recipeIDs (spell IDs) that create itemID, or nil.
@@ -60,7 +60,7 @@ function API.GetReagentTree(itemID, count, expandAll)
   return exportNode(root), copy(totals)
 end
 
---- Where an item comes from (QuestieDB): { drops = {npcIDs}, objects = {objectIDs}, vendors = {npcIDs},
+--- Where an item comes from (the database): { drops = {npcIDs}, objects = {objectIDs}, vendors = {npcIDs},
 --- quests = {questIDs}, containers = {itemIDs}, startsQuest = questID?, recipes = {recipeIDs}? }
 function API.GetSources(itemID)
   if not isId(itemID) or not D.ready then return nil end

@@ -7,7 +7,7 @@
 Not shipped with the addon. Standard library only.
 
 Source: https://github.com/cmangos/classic-db (GPL-3.0), Full_DB dump. CMaNGOS rebuilt the 1.12 loot tables from
-collected loot data; the chances are theirs. Tome of Forever uses them where QuestieDB (Wowhead) has none.
+collected loot data; the chances are theirs. Tome of Forever uses them where its database (Wowhead) has none.
 
 What is read:
   creature_template.LootId                which loot table a creature uses (usually its own entry)

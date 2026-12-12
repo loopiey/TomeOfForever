@@ -31,14 +31,14 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: QuestieDB and forever-db (build time only)
+      - name: The database addon and forever-db (build time only)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p "$RUNNER_TEMP/qdb" "$RUNNER_TEMP/fdb"
           gh release download -R Questie/QuestieDB --pattern '*-Forever.zip' -D "$RUNNER_TEMP/qdb"
           unzip -q "$RUNNER_TEMP"/qdb/*.zip -d "$RUNNER_TEMP/qdb"
-          echo "QDB_TOC=$(find "$RUNNER_TEMP/qdb" -name QuestieDB_Forever.toc | head -n 1)" >> "$GITHUB_ENV"
+          echo "DB_TOC=$(find "$RUNNER_TEMP/qdb" -name QuestieDB_Forever.toc | head -n 1)" >> "$GITHUB_ENV"
           TAG=$(gh release list -R Polestar-Guides/polestar --limit 50 --json tagName --jq '[.[].tagName | select(startswith("data-v"))][0]')
           gh release download "$TAG" -R Polestar-Guides/polestar --pattern 'forever-db-*.zip' -D "$RUNNER_TEMP/fdb"
           unzip -q "$RUNNER_TEMP"/fdb/*.zip -d "$RUNNER_TEMP/fdb"
@@ -49,11 +49,11 @@ jobs:
         run: |
           FORCE=""
           if [ "${{ inputs.force }}" = "true" ]; then FORCE="--force"; fi
-          python tools/data_watch.py $FORCE -- --questiedb "$QDB_TOC"
+          python tools/data_watch.py $FORCE -- --db-toc "$DB_TOC"
 
       - name: Coming soon data for the same build
         if: steps.watch.outputs.changed == 'true'
-        run: python tools/gen_soon.py --build "${{ steps.watch.outputs.build }}" --questiedb "$QDB_TOC" --forever-db "$FDB"
+        run: python tools/gen_soon.py --build "${{ steps.watch.outputs.build }}" --db-toc "$DB_TOC" --forever-db "$FDB"
 
       - name: Check the Lua
         if: steps.watch.outputs.changed == 'true'

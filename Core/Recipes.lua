@@ -108,7 +108,7 @@ function R.CraftIsSecondary(itemID)
   return v
 end
 
--- An item name even when QuestieDB doesn't have it (Forever-only reagents)
+-- An item name even when the database doesn't have it (Forever-only reagents)
 function R.ItemName(itemID)
   return D.Name("item", itemID) or load().names[itemID] or (ns.Soon and ns.Soon.Name(itemID))
 end
@@ -508,7 +508,7 @@ function R.HasAuctionator()
 end
 
 -- the vendor price per unit, when a vendor sells it: TOF's data says so (vendors players recorded), a vendor you
--- opened did (ns.db.vendorSeen), or QuestieDB lists one. The client tables' price, else what that vendor asked.
+-- opened did (ns.db.vendorSeen), or the database lists one. The client tables' price, else what that vendor asked.
 function R.VendorPrice(itemID)
   local d = load()
   local seen = ns.db and ns.db.vendorSeen and ns.db.vendorSeen[itemID]

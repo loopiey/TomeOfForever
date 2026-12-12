@@ -18,12 +18,12 @@ Add `TomeOfForever` to your toc's `## OptionalDeps` so it loads first.
 - **Copies.** Every table you get is a fresh copy. You can keep it or change it.
 - **IDs.** Items, recipes, NPCs, objects and quests use the game's IDs. A recipe ID is the crafting spell's ID.
 - **Bad input** (not a positive whole number) returns `nil`, or `false` for the yes/no calls. Calls never throw.
-- **Ready.** `IsReady()` is false when QuestieDB is missing or too old. The other calls then return `nil`.
+- **Ready.** `IsReady()` is false when TOF's database addon is missing or too old. The other calls then return `nil`.
 
 ## Functions
 
 ### `IsReady() -> boolean`
-True when QuestieDB is loaded and supports the contract Tome of Forever needs (4).
+True when TOF's database addon is loaded and supports the contract Tome of Forever needs (4).
 
 ### `GetRecipesFor(itemID) -> recipeIDs | nil`
 Every recipe that creates the item, for example `{ 18456 }` for Truefaith Vestments. Returns `nil` when nothing crafts it.
@@ -54,7 +54,7 @@ The reagents for `count` of the item (default `1`), broken down recursively.
 - Returns `nil` when nothing crafts the item.
 
 ### `GetSources(itemID) -> sources | nil`
-Where an item comes from, from QuestieDB:
+Where an item comes from, from TOF's database:
 
 ```lua
 { drops = {npcIDs}, objects = {objectIDs}, vendors = {npcIDs}, quests = {questIDs},
@@ -75,6 +75,5 @@ Adds the item (count defaults to 1) to this character's Planner: its reagents jo
 
 ## Data
 
-- Items, NPCs, objects, quests and drops: QuestieDB (GPL-3), read only.
 - Recipes: the WoW Forever client tables for build 1.60.1.71139, from wago.tools. `tools/gen_recipes.py` generates them.
 - Prices: Auctionator's public API, when it is installed.

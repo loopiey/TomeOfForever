@@ -215,7 +215,7 @@ local function noFarmWhy(item)
   if info.npcDrops and #info.npcDrops > 0 then
     local from = "drops from " .. (D.Name("npc", info.npcDrops[1]) or "?")
     if not ns.Drops.Available() then return from .. "; drop chances need the TomeOfForever_Drops addon" end
-    -- neither Wowhead (through QuestieDB) nor the CMaNGOS database has a chance for it
+    -- neither Wowhead (through the database) nor the CMaNGOS database has a chance for it
     return from .. "; no drop chance known"
   end
   if info.objectDrops and #info.objectDrops > 0 then return "found in " .. (D.Name("object", info.objectDrops[1]) or "?") end
