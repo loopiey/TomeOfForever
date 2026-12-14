@@ -43,6 +43,7 @@ local function readBasics(event)
   local money = GetMoney and GetMoney()
   if num(money) and (money > 0 or event == "PLAYER_MONEY" or rec.money == nil) then rec.money = money end
   rec.seen = time()
+  if rec.money and event ~= "PLAYER_LOGOUT" then CH.NoteGold() end
 end
 
 -- professions: { [skill line] = { rank, max, name } }. Skills under a folded header aren't listed: those keep what was read
@@ -218,6 +219,26 @@ function CH.TotalMoney()
   for _, c in ipairs(ns.Inventory.Characters()) do sum = sum + (c.record.money or 0) + (c.record.mailMoney or 0) end
   return sum
 end
+
+-- Gold on every character, once per day (the last amount of the day): ns.db.goldDays[day] = copper. Kept GOLD_DAYS.
+CH.GOLD_DAYS = 180
+local function dayNow() return math.floor(time() / 86400) end
+function CH.NoteGold()
+  if not ns.db then return end
+  ns.db.goldDays = ns.db.goldDays or {}
+  local g, today = ns.db.goldDays, dayNow()
+  g[today] = CH.TotalMoney()
+  for d in pairs(g) do if d < today - CH.GOLD_DAYS then g[d] = nil end end
+end
+
+-- { { day, copper }, ... } newest first; DayTime(day) is when it starts
+function CH.GoldHistory()
+  local out = {}
+  for d, v in pairs(ns.db and ns.db.goldDays or {}) do out[#out + 1] = { d, v } end
+  table.sort(out, function(a, b) return a[1] > b[1] end)
+  return out
+end
+function CH.DayTime(day) return day * 86400 end
 
 -- "3 days", "5 h", "20 min"
 function CH.Left(sec)

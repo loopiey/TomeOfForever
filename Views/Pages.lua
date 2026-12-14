@@ -165,6 +165,11 @@ function P.ItemEntry(id, tag, num)
   return { type = "entry", kind = "item", id = id, name = name, detail = detail, tag = tag, num = num }
 end
 local itemEntry = P.ItemEntry
+-- the same for items TOF's data has no name for (Forever's new raid loot): the client's name once it has loaded
+local function anyItemEntry(id, tag, num)
+  return P.ItemEntry(id, tag, num)
+    or { type = "entry", kind = "item", id = id, name = "Item #" .. id, liveName = true, tag = tag, num = num }
+end
 
 local function addAll(rows, ids, make, tag)
   local n = 0
@@ -617,6 +622,8 @@ local function itemPage(id, state)
   local rows = page.rows
   local bis, best = P.BiSLine(id)
   if bis then note(rows, bis, best and "good" or nil) end
+  local deValue = ns.Disenchant.Value(id)
+  if deValue then note(rows, "Disenchanted ≈ " .. R.Money(deValue) .. " (its materials at their AH average)") end
   local holds = containsRows(rows, id, page)   -- a crate: what's inside comes first
   -- AH prices: the chart above the list (Views/PricePanel.lua)
   local gather = R.Gather(id)
@@ -698,6 +705,39 @@ local function itemPage(id, state)
       found = found + #entries
     end
   end
+  -- drop rates from play: your own kills (Core/Looted.lua), then what TOF players shared, then bosses
+  local LT = ns.Looted
+  local function rateEntry(npc, n, kills, tag)
+    local num = ("%d of %d · %s"):format(n, kills, pct(n / kills * 100))
+    local e = D.Npc(npc) and npcEntry(npc, tag, num)
+    return e or { type = "entry", kind = "info", id = 0, name = "NPC #" .. npc, detail = dim("not in TOF's database yet"),
+      tag = tag, num = num }
+  end
+  local mine = LT.ForItem(id)
+  if #mine > 0 then
+    section(rows, "Your drops", #mine, "of your kills")
+    for _, r in ipairs(mine) do rows[#rows + 1] = rateEntry(r.npc, r.n, r.kills) end
+    found = found + #mine
+  end
+  local theirs = LT.SharedForItem(id)
+  if #theirs > 0 then
+    section(rows, "TOF players' drops", #theirs, "of their kills")
+    for _, r in ipairs(theirs) do rows[#rows + 1] = rateEntry(r.npc, r.n, r.kills) end
+    found = found + #theirs
+  end
+  local bosses = LT.BossesForItem(id)
+  if #bosses > 0 then
+    section(rows, "Boss loot", #bosses, "times dropped of kills")
+    for _, r in ipairs(bosses) do
+      local b = r.boss
+      rows[#rows + 1] = { type = "entry", kind = "info", id = 0, icon = ns.ICONS.dungeon,
+        name = b.name or ("Encounter #" .. b.id), detail = b.zone and dim(b.zone) or nil, tag = "Boss",
+        num = ("%d of %d · %s"):format(r.n, b.kills, pct(r.n / b.kills * 100)),
+        onClick = function() ns.UI.ShowRaidLoot() end }
+    end
+    found = found + #bosses
+  end
+
   if gather == "herb" or gather == "ore" then
     found = found + #(info.objectDrops or {})   -- already listed under Gathered
   else
@@ -867,6 +907,26 @@ local function npcPage(id)
     page.pending = true
     section(rows, "Drops and sells")
     note(rows, "Looking through every item…")
+  end
+  -- what it dropped for you, and for TOF players
+  local function killRows(title, kills, items, hint)
+    local list = {}
+    for it, n in pairs(items) do list[#list + 1] = { it = it, n = n } end
+    if #list == 0 then return end
+    table.sort(list, function(a, b) if a.n ~= b.n then return a.n > b.n end return a.it < b.it end)
+    section(rows, title, #list, hint)
+    for _, x in ipairs(list) do
+      rows[#rows + 1] = anyItemEntry(x.it, nil, ("%d of %d · %s"):format(x.n, kills, pct(x.n / kills * 100)))
+    end
+  end
+  local mine = ns.Looted.Npc(id)
+  if mine and (mine.k or 0) > 0 then
+    killRows("Your drops", mine.k, mine.i or {}, mine.k == 1 and "1 kill" or (mine.k .. " kills"))
+  end
+  local theirs = ns.Looted.SharedNpc(id)
+  if theirs then
+    killRows("TOF players' drops", theirs[1], theirs[3] or {}, ("%d kills · %d player%s"):format(theirs[1], theirs[2],
+      theirs[2] == 1 and "" or "s"))
   end
   if #rows == 0 then note(rows, "Nothing more is known about this NPC.") end
   return page
@@ -1337,10 +1397,12 @@ function P.SetPriceSort(key)
   if s.key == key then s.desc = not s.desc else s.key, s.desc = key, false end
 end
 
+-- two rows of filters: the market's prices, then your own trading
 local PRICE_FILTERS = {
-  { "all", "All" }, { "planner", "Planner" }, { "yours", "You have" },
-  { "below", "Below average" }, { "above", "Above average" }, { "missing", "Missing" }, { "alerts", "Alerts" },
-  { "crafts", "Your crafts" }, { "bought", "Bought" }, { "sold", "Sold" }, { "hidden", "Hidden" },
+  { { "all", "All" }, { "planner", "Planner" }, { "below", "Below average" }, { "above", "Above average" },
+    { "missing", "Missing" }, { "alerts", "Alerts" }, { "hidden", "Hidden" } },
+  { { "sell", "Sell now" }, { "crafts", "Your crafts" }, { "flips", "Vendor flips" }, { "bought", "Bought" },
+    { "sold", "Sold" }, { "profit", "Profit" } },
 }
 -- Below and Above leave out what only makes noise: grey items, items with prices on fewer than MOVE_DAYS of the last
 -- 7 days, and (Above) items with fewer than MOVE_QTY up for sale, where one odd listing is the whole price
@@ -1399,17 +1461,6 @@ local function plannerItems()
   return set
 end
 
--- items any character has in bags, bank or mail
-local function ownedItems()
-  local set = {}
-  for _, rec in pairs(ns.db and ns.db.inventory or {}) do
-    for _, place in ipairs(ns.Inventory.PLACES) do
-      for id in pairs(rec[place] or {}) do set[id] = true end
-    end
-  end
-  return set
-end
-
 local priceNames = {}   -- item names, looked up once per session
 local function priceName(id)
   local n = priceNames[id]
@@ -1421,7 +1472,7 @@ local function priceName(id)
 end
 
 -- the "Your crafts" list: sorted like the others (the middle column is the profit)
-local function madeRows(page, rows, made)
+local function madeRows(page, rows, made, match)
   rows[#rows + 1] = { type = "sorthead", sort = P.PriceSort(), onSort = P.SetPriceSort,
     labels = { name = "MAKES", detail = "PROFIT: AH PRICE MINUS MATERIALS", num = "SELLS FOR" },
     keys = { name = "name", detail = "change", num = "now" } }
@@ -1430,10 +1481,13 @@ local function madeRows(page, rows, made)
     return page
   end
   if #made == 0 then note(rows, "None of what you can make has an AH price yet.") return page end
+  local shown = {}
   for _, e in ipairs(made) do
     local name = priceName(e.id)
     e.name, e.named = name or ("Item #" .. e.id), name ~= nil
+    if match(e.name) then shown[#shown + 1] = e end
   end
+  made = shown
   local s = P.PriceSort()
   local function value(e)
     if s.key == "now" then return e.value end
@@ -1454,8 +1508,11 @@ local function madeRows(page, rows, made)
     else
       detail = U.Color(C.dim.hex, "a material has no price")
     end
+    local goal = ns.Goals.Find("item", e.id)
     rows[#rows + 1] = { type = "entry", kind = "item", id = e.id, name = e.name, liveName = not e.named,
-      detail = detail, num = P.ShortMoney(e.value) }
+      detail = detail, num = P.ShortMoney(e.value), tag = goal and ("Planner " .. (goal.count or 1)) or nil,
+      onAdd = function() ns.Goals.Add("item", e.id, 1) end,
+      addTip = "Make one more: adds it to the Planner, and its materials to the shopping list (Search AH there makes an Auctionator shopping list)" }
   end
   return page
 end
@@ -1489,7 +1546,7 @@ local function purchaseWho(e)
 end
 
 -- what you bought at every auction house: amount, item, each, total, who and from whom (and where), date
-local function boughtRows(page, rows)
+local function boughtRows(page, rows, match)
   local market = nil
   local MB = ns.Mailbox
   local list = MB.Purchases(nil, market)
@@ -1507,8 +1564,10 @@ local function boughtRows(page, rows)
   local items = {}
   for _, e in ipairs(list) do
     local name = priceName(e.id)
-    items[#items + 1] = { e = e, name = name or ("Item #" .. e.id), named = name ~= nil,
-      each = math.floor(e.paid / math.max(e.n, 1) + 0.5) }
+    if match(name or ("Item #" .. e.id)) then
+      items[#items + 1] = { e = e, name = name or ("Item #" .. e.id), named = name ~= nil,
+        each = math.floor(e.paid / math.max(e.n, 1) + 0.5) }
+    end
   end
   local s = P.BoughtSort()
   local function value(x)
@@ -1544,7 +1603,7 @@ end
 
 -- what you sold at this auction house (from its "Auction successful" mails): amount, item, each, total, what you got
 -- after the house's cut, who sold it to whom, date
-local function soldRows(page, rows)
+local function soldRows(page, rows, match)
   local market = nil   -- every auction house
   local MB = ns.Mailbox
   local list = MB.Sales(market)
@@ -1562,8 +1621,10 @@ local function soldRows(page, rows)
   local items = {}
   for _, e in ipairs(list) do
     local name = e.id and priceName(e.id) or e.name
-    items[#items + 1] = { e = e, name = name or e.name, each = math.floor(e.price / math.max(e.n or 1, 1) + 0.5),
-      got = e.price - (e.cut or 0) }
+    if match(name or e.name) then
+      items[#items + 1] = { e = e, name = name or e.name, each = math.floor(e.price / math.max(e.n or 1, 1) + 0.5),
+        got = e.price - (e.cut or 0) }
+    end
   end
   local s = P.SoldSort()
   local function value(x)
@@ -1595,6 +1656,254 @@ local function soldRows(page, rows)
   return page
 end
 
+-- how many of each item every character has (bags, bank, mail)
+local function ownedCounts()
+  local out = {}
+  for _, rec in pairs(ns.db and ns.db.inventory or {}) do
+    for _, place in ipairs(ns.Inventory.PLACES) do
+      for id, n in pairs(rec[place] or {}) do
+        if type(id) == "number" and type(n) == "number" and n > 0 then out[id] = (out[id] or 0) + n end
+      end
+    end
+  end
+  return out
+end
+
+-- a sorted list's order, kept per list: { key, desc }; a new column starts high to low (names A to Z)
+local function sorter(field, default)
+  local function get()
+    ns.db[field] = ns.db[field] or { key = default, desc = true }
+    return ns.db[field]
+  end
+  local function set(key)
+    local s = get()
+    if s.key == key then s.desc = not s.desc else s.key, s.desc = key, key ~= "name" end
+  end
+  return get, set
+end
+P.SellSort, P.SetSellSort = sorter("sellSort", "worth")
+P.FlipSort, P.SetFlipSort = sorter("flipSort", "profit")
+P.ProfitSort, P.SetProfitSort = sorter("profitSort", "profit")
+
+local function sortBy(list, s, value)
+  table.sort(list, function(a, b)
+    local x, y = value(a), value(b)
+    if x ~= y then if s.desc then return x > y end return x < y end
+    if a.name ~= b.name then return a.name < b.name end
+    return a.id < b.id
+  end)
+end
+
+local function money(c) return c and R.Money(c) or dim("—") end
+local VERDICT_ORDER = { ah = 1, wait = 2, de = 3, vendor = 4, reagent = 5, keep = 6 }
+
+-- Sell now: what your characters have, and the best way to turn each into gold (Core/Disenchant.lua DE.Uses)
+local function sellList(all, view, planner)
+  local out = {}
+  local reagents = {}   -- this character's reagents and what it keeps stocked (Notifications)
+  local ok, list = pcall(ns.Notify.Reagents)
+  if ok then for _, r in ipairs(list or {}) do reagents[r.id] = true end end
+  for id, n in pairs(ownedCounts()) do
+    local sum = all[id]
+    local uses = ns.Disenchant.Uses(id, sum, view)
+    if uses then
+      local kind = uses.best
+      if planner[id] then
+        kind = "keep"
+      elseif reagents[id] then
+        kind = "reagent"
+      elseif kind == "ah" then
+        local change = P.Change(sum)
+        if change and change <= BELOW then kind = "wait" end
+      end
+      out[#out + 1] = { id = id, n = n, sum = sum, uses = uses, kind = kind, worth = uses.each * n }
+    end
+  end
+  return out
+end
+
+local function sellRows(page, rows, list, match)
+  local C = ns.Theme.C
+  local cut = math.floor((ns.Disenchant.CUT[ns.Prices.View()] or 0.05) * 100 + 0.5)
+  note(rows, ("What your characters have (bags, bank, mail) and the best way to sell it: the AH after its %d%% cut, a vendor, or disenchanting (its materials at their AH average). Wait: the AH pays %d%% or more under its 7-day average now.")
+    :format(cut, -BELOW))
+  if #list == 0 then note(rows, "Nothing you have has a price yet.") return page end
+  rows[#rows + 1] = { type = "sorthead", sort = P.SellSort(), onSort = P.SetSellSort,
+    labels = { lead = "AMOUNT", name = "ITEM", detail = "BEST", c1 = "AH NOW", c2 = "VENDOR", c3 = "DISENCHANT", num = "WORTH" },
+    keys = { lead = "n", name = "name", detail = "kind", c1 = "ah", c2 = "vendor", c3 = "de", num = "worth" } }
+  local shown = {}
+  for _, e in ipairs(list) do
+    local name = priceName(e.id)
+    e.name, e.named = name or ("Item #" .. e.id), name ~= nil
+    if match(e.name) then shown[#shown + 1] = e end
+  end
+  local s = P.SellSort()
+  sortBy(shown, s, function(e)
+    if s.key == "n" then return e.n end
+    if s.key == "kind" then return -VERDICT_ORDER[e.kind] end
+    if s.key == "ah" then return e.sum and e.sum.now or -1 end
+    if s.key == "vendor" then return e.uses.vendor or -1 end
+    if s.key == "de" then return e.uses.de or -1 end
+    if s.key == "name" then return e.name end
+    return e.worth
+  end)
+  local TEXT = {
+    ah = U.Color(C.green.hex, "Post on the AH"), vendor = "Vendor", de = U.Color(C.purple.hex, "Disenchant"),
+    keep = dim("Keep: the Planner needs it"), reagent = dim("Keep: a reagent you stock"),
+  }
+  for _, e in ipairs(shown) do
+    local verdict = TEXT[e.kind]
+    if e.kind == "wait" then
+      verdict = U.Color(C.orange.hex, ("Wait: AH %d%% under its average"):format(-P.Change(e.sum)))
+    end
+    rows[#rows + 1] = { type = "entry", kind = "item", id = e.id, name = e.name, liveName = not e.named,
+      lead = tostring(e.n), detail = verdict, c1 = money(e.sum and e.sum.now), c2 = money(e.uses.vendor),
+      c3 = e.uses.de and ("≈ " .. R.Money(e.uses.de)) or dim("—"), num = R.Money(e.worth) }
+  end
+  return page
+end
+
+-- Vendor flips: what vendors sell for less than the AH pays after its cut
+local FLIP_DAYS, FLIP_MARGIN = 2, 10   -- priced on this many of the last 7 days; profit this many percent of the cost
+local function flipList(all, view)
+  local cut = ns.Disenchant.CUT[view] or 0.05
+  local ids = {}
+  for id in pairs(R.Data().vendorBuy or {}) do ids[id] = true end
+  for id in pairs(R.Data().sold or {}) do ids[id] = true end
+  for id in pairs(ns.db and ns.db.vendorSeen or {}) do ids[id] = true end
+  local out = {}
+  for id in pairs(ids) do
+    local sum = all[id]
+    if sum and sum.now and (sum.days7 or 0) >= FLIP_DAYS and not ns.Prices.Hidden(id) then
+      local cost = R.VendorPrice(id)
+      local net = math.floor(sum.now * (1 - cut))
+      if cost and cost > 0 and (net - cost) * 100 >= cost * FLIP_MARGIN then
+        out[#out + 1] = { id = id, sum = sum, cost = cost, profit = net - cost,
+          margin = math.floor((net - cost) / cost * 100 + 0.5) }
+      end
+    end
+  end
+  return out
+end
+
+local function flipRows(page, rows, list, match, view)
+  local cut = math.floor((ns.Disenchant.CUT[view] or 0.05) * 100 + 0.5)
+  note(rows, ("Vendors sell these for %d%% or more under what the AH pays after its %d%% cut (priced on %d or more of the last 7 days). Some vendors have little stock; the item's page says who sells it.")
+    :format(FLIP_MARGIN, cut, FLIP_DAYS))
+  if #list == 0 then note(rows, "None right now.") return page end
+  rows[#rows + 1] = { type = "sorthead", sort = P.FlipSort(), onSort = P.SetFlipSort,
+    labels = { name = "ITEM", detail = "MARGIN", c1 = "VENDOR", c2 = "AH NOW", c3 = "7-DAY AVG", num = "PROFIT EACH" },
+    keys = { name = "name", detail = "margin", c1 = "cost", c2 = "now", c3 = "avg7", num = "profit" } }
+  local shown = {}
+  for _, e in ipairs(list) do
+    local name = priceName(e.id)
+    e.name, e.named = name or ("Item #" .. e.id), name ~= nil
+    if match(e.name) then shown[#shown + 1] = e end
+  end
+  local s = P.FlipSort()
+  sortBy(shown, s, function(e)
+    if s.key == "margin" then return e.margin end
+    if s.key == "cost" then return e.cost end
+    if s.key == "now" then return e.sum.now end
+    if s.key == "avg7" then return e.sum.avg7 or -1 end
+    if s.key == "name" then return e.name end
+    return e.profit
+  end)
+  local C = ns.Theme.C
+  for _, e in ipairs(shown) do
+    rows[#rows + 1] = { type = "entry", kind = "item", id = e.id, name = e.name, liveName = not e.named,
+      detail = U.Color(C.green.hex, "+" .. e.margin .. "%"), c1 = R.Money(e.cost), c2 = R.Money(e.sum.now),
+      c3 = money(e.sum.avg7), num = R.Money(e.profit) }
+  end
+  return page
+end
+
+-- Profit: what you sold against what you paid for it, per item; your gold day by day
+local GOLD_ROWS = 14
+local function profitList()
+  local MB = ns.Mailbox
+  local by = {}
+  local function get(id)
+    local e = by[id]
+    if not e then e = { id = id, sold = 0, got = 0, bought = 0, paid = 0, at = 0 }; by[id] = e end
+    return e
+  end
+  for _, s in ipairs(MB.Sales()) do
+    if s.id then
+      local e = get(s.id)
+      e.sold, e.got = e.sold + (s.n or 1), e.got + s.price - (s.cut or 0)
+      e.at = math.max(e.at, s.at or 0)
+    end
+  end
+  for _, b in ipairs(MB.Purchases()) do
+    local e = by[b.id]
+    if e then e.bought, e.paid = e.bought + b.n, e.paid + b.paid end
+  end
+  local out = {}
+  for _, e in pairs(by) do
+    e.sellEach = math.floor(e.got / math.max(e.sold, 1) + 0.5)
+    if e.bought > 0 then
+      e.buyEach = math.floor(e.paid / e.bought + 0.5)
+      e.profit = e.got - e.sold * e.paid / e.bought
+    end
+    out[#out + 1] = e
+  end
+  return out
+end
+
+local function profitRows(page, rows, list, match)
+  local MB, C = ns.Mailbox, ns.Theme.C
+  local function signed(c)
+    c = math.floor(c + 0.5)
+    return U.Color((c >= 0 and C.green or C.red).hex, R.SignedMoney(c))
+  end
+  for _, w in ipairs({ { "Last 7 days", 7 }, { "Last 30 days", 30 }, { "In all", nil } }) do
+    local since = w[2] and (time() - w[2] * 86400) or nil
+    local earned, spent = MB.Earned(since), MB.Spent(since)
+    note(rows, ("%s: earned %s after the cut · spent %s · %s"):format(w[1], R.Money(earned), R.Money(spent),
+      signed(earned - spent)))
+  end
+
+  local gold = ns.Characters.GoldHistory()
+  if #gold > 0 then
+    section(rows, "Gold on all your characters", nil, "the last amount of each day")
+    for i = 1, math.min(#gold, GOLD_ROWS) do
+      local d, v = gold[i][1], gold[i][2]
+      local prev = gold[i + 1]
+      rows[#rows + 1] = { type = "entry", kind = "info", id = 0, icon = ns.ICONS.prices,
+        name = d == math.floor(time() / 86400) and "Today" or date("%a %d %b", ns.Characters.DayTime(d) + 43200),
+        detail = prev and prev[1] == d - 1 and signed(v - prev[2]) or nil, num = R.Money(v) }
+    end
+  end
+
+  section(rows, "Per item", nil, "sold, against what you paid for it")
+  if #list == 0 then note(rows, "Nothing sold yet. Read from \"Auction successful\" mails when you open the mailbox.") return page end
+  rows[#rows + 1] = { type = "sorthead", sort = P.ProfitSort(), onSort = P.SetProfitSort,
+    labels = { lead = "SOLD", name = "ITEM", c1 = "BOUGHT AT", c2 = "SOLD AT", c3 = "PROFIT", num = "LAST SALE" },
+    keys = { lead = "sold", name = "name", c1 = "buy", c2 = "sell", c3 = "profit", num = "at" } }
+  local shown = {}
+  for _, e in ipairs(list) do
+    local name = priceName(e.id)
+    e.name, e.named = name or ("Item #" .. e.id), name ~= nil
+    if match(e.name) then shown[#shown + 1] = e end
+  end
+  local s = P.ProfitSort()
+  sortBy(shown, s, function(e)
+    if s.key == "sold" then return e.sold end
+    if s.key == "buy" then return e.buyEach or -1 end
+    if s.key == "sell" then return e.sellEach end
+    if s.key == "at" then return e.at end
+    if s.key == "name" then return e.name end
+    return e.profit or -1e12
+  end)
+  for _, e in ipairs(shown) do
+    rows[#rows + 1] = { type = "entry", kind = "item", id = e.id, name = e.name, liveName = not e.named,
+      lead = tostring(e.sold), c1 = e.buyEach and R.Money(e.buyEach) or dim("not bought"), c2 = R.Money(e.sellEach),
+      c3 = e.profit and signed(e.profit) or dim("—"), num = e.at > 0 and purchaseWhen(e.at) or "" }
+  end
+  return page
+end
+
 local function pricesPage(_, state)
   local PH = ns.Prices
   local page = { kind = "prices", id = 0, title = "AH prices", titleHex = "e6e8ec", rows = {}, noShare = true,
@@ -1622,11 +1931,16 @@ local function pricesPage(_, state)
     return page
   end
 
-  local planner, owned = plannerItems(), ownedItems()
+  local planner = plannerItems()
   local list, latest = {}, nil
   local made = crafts(all)
-  local counts = { all = 0, planner = 0, yours = 0, below = 0, above = 0, alerts = 0, crafts = #made,
-    bought = #ns.Mailbox.Purchases(), sold = #ns.Mailbox.Sales() }
+  local sells, flips, profits = sellList(all, view, planner), flipList(all, view), profitList()
+  local counts = { all = 0, planner = 0, below = 0, above = 0, alerts = 0, crafts = #made,
+    bought = #ns.Mailbox.Purchases(), sold = #ns.Mailbox.Sales(), sell = #sells, flips = #flips, profit = #profits }
+  -- the name filter in the header: every list
+  page.search = { text = state.priceSearch, onChange = function(t) state.priceSearch = t end }
+  local want = (state.priceSearch or ""):lower()
+  local function match(name) return want == "" or (name ~= nil and name:lower():find(want, 1, true) ~= nil) end
   local AL = ns.Alerts
   local filter = state.priceFilter or "all"
   counts.missing, counts.hidden = 0, 0
@@ -1648,14 +1962,16 @@ local function pricesPage(_, state)
       if PH.Hidden(id) then
         tags = { hidden = true }
       else
-        tags = { all = true, planner = planner[id], yours = owned[id],
+        tags = { all = true, planner = planner[id],
           below = moves(id, sum, change, false), above = moves(id, sum, change, true), alerts = AL.Get(id) ~= nil,
           missing = lastFull ~= nil and sum.at ~= nil and sum.at < lastFull - SAME_RUN and sum.at >= now - MISSING_DAYS * 86400 }
       end
       for k, on in pairs(tags) do if on then counts[k] = counts[k] + 1 end end
       if tags[filter] then
         local name = priceName(id)
-        list[#list + 1] = { id = id, sum = sum, change = change, name = name or ("Item #" .. id), named = name ~= nil }
+        if match(name or ("Item #" .. id)) then
+          list[#list + 1] = { id = id, sum = sum, change = change, name = name or ("Item #" .. id), named = name ~= nil }
+        end
       end
       if sum.at and (not latest or sum.at > latest) then latest = sum.at end
     end
@@ -1663,17 +1979,22 @@ local function pricesPage(_, state)
 
   note(rows, ("%d items · last scan %s · Change: now against the 7-day average. Below and Above: %d%% or more. Min and Max: lowest and highest ever seen.")
     :format(counts.all, latest and ns.Inventory.Ago(latest) or "never", ABOVE))
-  local options = {}
-  for _, f in ipairs(PRICE_FILTERS) do
-    if f[1] ~= "hidden" or counts.hidden > 0 or filter == "hidden" then
-      options[#options + 1] = { key = f[1], label = f[2], count = counts[f[1]] }
+  for _, group in ipairs(PRICE_FILTERS) do
+    local options = {}
+    for _, f in ipairs(group) do
+      if f[1] ~= "hidden" or counts.hidden > 0 or filter == "hidden" then
+        options[#options + 1] = { key = f[1], label = f[2], count = counts[f[1]] }
+      end
     end
+    rows[#rows + 1] = { type = "filter", key = "prices", value = filter, options = options,
+      onPick = function(k) state.priceFilter = k end }
   end
-  rows[#rows + 1] = { type = "filter", key = "prices", value = filter, options = options,
-    onPick = function(k) state.priceFilter = k end }
-  if filter == "crafts" then return madeRows(page, rows, made) end
-  if filter == "bought" then return boughtRows(page, rows) end
-  if filter == "sold" then return soldRows(page, rows) end
+  if filter == "crafts" then return madeRows(page, rows, made, match) end
+  if filter == "bought" then return boughtRows(page, rows, match) end
+  if filter == "sold" then return soldRows(page, rows, match) end
+  if filter == "sell" then return sellRows(page, rows, sells, match) end
+  if filter == "flips" then return flipRows(page, rows, flips, match, view) end
+  if filter == "profit" then return profitRows(page, rows, profits, match) end
   rows[#rows + 1] = { type = "sorthead", sort = P.PriceSort(), onSort = P.SetPriceSort,
     labels = { name = "ITEM", detail = "CHANGE", c1 = "7-DAY AVG", c2 = "30-DAY AVG", c3 = "MIN", c4 = "MAX", num = "NOW" },
     keys = { name = "name", detail = "change", c1 = "avg7", c2 = "avg30", c3 = "min", c4 = "max", num = "now" } }
@@ -1793,6 +2114,8 @@ local function settingsPage()
   section(rows, "Tooltips and money")
   choice(rows, "TOF on item tooltips", ns.ItemTooltip.Enabled() and "on" or "off",
     { { "on", "Shown" }, { "off", "Off" } }, function(v) db.tooltipOff = (v == "off") or nil end)
+  choice(rows, "Tooltip: disenchant and best sale", db.tooltipSellOff and "off" or "on",
+    { { "on", "Shown" }, { "off", "Off" } }, function(v) db.tooltipSellOff = (v == "off") or nil end)
   choice(rows, "Money", db.moneyLetters and "letters" or "coins",
     { { "coins", "Coins" }, { "letters", "Letters (g s c)" } }, function(v) db.moneyLetters = (v == "letters") or nil end)
 
@@ -2024,6 +2347,94 @@ local function soonItem(id, info)
     unfinished = info.kind == "files" and (info.ilvl or 0) <= 1 and (info.q or 0) == 0 }
 end
 
+-- This patch: the fields tools/gen_soon.py compares, as words
+local PATCH_FIELD = { name = "name", quality = "quality", ilvl = "item level", req = "required level", bind = "binding",
+  sell = "vendors pay", buy = "vendors ask", classes = "classes", unique = "how many you can have", speed = "speed",
+  set = "item set", skill = "skill needed", stack = "stack size" }
+local BIND_TEXT = { [0] = "none", "on pickup", "on equip", "on use", "quest item" }
+local QUALITY_TEXT = { [0] = "Poor", "Common", "Uncommon", "Rare", "Epic", "Legendary", "Artifact", "Heirloom" }
+local function patchValue(field, v)
+  if field == "sell" or field == "buy" then return v == 0 and "nothing" or R.Money(v) end
+  if field == "bind" then return BIND_TEXT[v] or tostring(v) end
+  if field == "quality" then return QUALITY_TEXT[v] or tostring(v) end
+  if field == "speed" then return ("%.2f"):format(v / 1000) end
+  if field == "classes" then return v == -1 and "all" or "some" end
+  return tostring(v)
+end
+local function patchText(list)
+  local bits = {}
+  for i = 1, #list, 3 do
+    local f, a, b = list[i], list[i + 1], list[i + 2]
+    if f == "stats" then bits[#bits + 1] = "stats changed"
+    else bits[#bits + 1] = ("%s %s → %s"):format(PATCH_FIELD[f] or f, patchValue(f, a), patchValue(f, b)) end
+  end
+  return table.concat(bits, " · ")
+end
+
+local function patchRows(page, rows, d)
+  local p = d.patch
+  page.subtitle = "What build " .. tostring(d.build) .. " changed on items" .. (d.prev and (", against " .. d.prev) or "")
+  if not p then note(rows, "Needs the build before; the next data update has it.") return page end
+  local function byName(list)
+    table.sort(list, function(a, b) if a.name ~= b.name then return a.name < b.name end return a.id < b.id end)
+    return list
+  end
+  local added, changed, removed = {}, {}, {}
+  for _, id in ipairs(p.added or {}) do added[#added + 1] = { id = id, name = R.ItemName(id) or ("Item #" .. id) } end
+  for id, list in pairs(p.changed or {}) do
+    changed[#changed + 1] = { id = id, name = R.ItemName(id) or ("Item #" .. id), text = patchText(list) }
+  end
+  for id, name in pairs(p.removed or {}) do removed[#removed + 1] = { id = id, name = name } end
+  if #added + #changed + #removed == 0 then note(rows, "No item changed.") return page end
+  if #changed > 0 then
+    section(rows, "Changed", #changed)
+    for _, e in ipairs(byName(changed)) do
+      rows[#rows + 1] = { type = "entry", kind = "item", id = e.id, name = e.name, liveName = R.ItemName(e.id) == nil,
+        detail = e.text }
+    end
+  end
+  if #added > 0 then
+    section(rows, "New", #added)
+    for _, e in ipairs(byName(added)) do
+      rows[#rows + 1] = { type = "entry", kind = "item", id = e.id, name = e.name, liveName = R.ItemName(e.id) == nil,
+        tag = "New" }
+    end
+  end
+  if #removed > 0 then
+    section(rows, "Removed", #removed)
+    for _, e in ipairs(byName(removed)) do
+      rows[#rows + 1] = { type = "entry", kind = "info", id = 0, name = e.name, icon = "Interface\\Icons\\INV_Misc_QuestionMark",
+        detail = dim("#" .. e.id) }
+    end
+  end
+  return page
+end
+
+-- Raid loot: every boss TOF knows loot of, from your kills and TOF players' shared finds, by instance
+local function raidRows(page, rows, bosses)
+  page.subtitle = "What bosses dropped: your kills, and what TOF players shared"
+  if #bosses == 0 then
+    note(rows, "No boss loot yet. Kill a raid or dungeon boss and TOF keeps what it gave; Share your finds adds yours to everyone's.")
+    return page
+  end
+  for _, b in ipairs(bosses) do
+    local bits = {}
+    if b.zone then bits[#bits + 1] = b.zone end
+    bits[#bits + 1] = b.kills == 1 and "1 kill" or (b.kills .. " kills")
+    if b.players > 0 then bits[#bits + 1] = b.players == 1 and "1 player" or (b.players .. " players") end
+    if b.mine > 0 and b.players > 0 then bits[#bits + 1] = "you " .. b.mine end
+    local list = {}
+    for it, n in pairs(b.items) do list[#list + 1] = { it = it, n = n } end
+    table.sort(list, function(x, y) if x.n ~= y.n then return x.n > y.n end return x.it < y.it end)
+    section(rows, b.name or ("Encounter #" .. b.id), #list, table.concat(bits, " · "))
+    if #list == 0 then note(rows, "No loot seen yet.") end
+    for _, x in ipairs(list) do
+      rows[#rows + 1] = anyItemEntry(x.it, nil, ("%d of %d · %s"):format(x.n, b.kills, pct(x.n / b.kills * 100)))
+    end
+  end
+  return page
+end
+
 local function soonPage(_, state)
   state = state or {}
   local SN, F = ns.Soon, ns.Finds
@@ -2036,6 +2447,23 @@ local function soonPage(_, state)
     return page
   end
   page.subtitle = "In the game files, not seen in the game yet · game files of build " .. tostring(d.build)
+
+  -- which view: Coming soon, This patch, Raid loot
+  local view = ns.db.soonView or "soon"
+  local p = d.patch
+  local nPatch = 0
+  if p then
+    nPatch = #(p.added or {})
+    for _ in pairs(p.changed or {}) do nPatch = nPatch + 1 end
+    for _ in pairs(p.removed or {}) do nPatch = nPatch + 1 end
+  end
+  local bosses = ns.Looted.Bosses()
+  rows[#rows + 1] = { type = "filter", key = "soonview", value = view,
+    options = { { key = "soon", label = "Coming soon" }, { key = "patch", label = "This patch", count = nPatch },
+      { key = "raid", label = "Raid loot", count = #bosses } },
+    onPick = function(k) ns.db.soonView = (k ~= "soon") and k or nil end }
+  if view == "patch" then return patchRows(page, rows, d) end
+  if view == "raid" then return raidRows(page, rows, bosses) end
   local filter = state.soonFilter or "all"
   local classes = ns.db.soonClasses or "all"
 
@@ -2080,6 +2508,7 @@ local function soonPage(_, state)
   count(n.vendors, "vendor price", "vendor prices")
   count(n.recipes, "recipe", "recipes")
   count(n.revealed, "revealed", "revealed")
+  count(n.drops, "NPC's drops", "NPCs' drops")
   local copied = F.Copied()
   rows[#rows + 1] = { type = "entry", kind = "info", id = 0, name = "Share your finds", icon = ns.ICONS.links,
     detail = dim((#bits > 0 and table.concat(bits, ", ") or "nothing yet")

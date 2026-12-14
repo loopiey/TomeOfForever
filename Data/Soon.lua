@@ -2,10 +2,12 @@
 -- Game data (c) Blizzard Entertainment. Which items the server sends, and which items players looted or saw
 -- sold: data from Efficient Games (https://efficient.games), licensed under CC BY 4.0, reduced to item IDs and
 -- names; and the database addon's sources.
--- items=1538 server=481 locked=380 new_since=1.60.1.71309
+-- items=1538 server=477 locked=380 new_since=1.60.1.71309
 -- items[id] = { name, quality, item level, required level, class, subclass, inventory type, classes (bits,
 --   -1 all), new (1: not in the build before) }; server[id] = { name, class, subclass }; locked = { id... }
 -- seen[id] = { how (loot, vendor, chat), how many players }: TOF players shared that they saw it
+-- patch = { added = { id... }, removed = { [id] = name }, changed = { [id] = { field, old, new, ... } } }: what
+--   this build changed on any item against prev (fields: tools/gen_soon.py CHANGE_FIELDS; stats: changed)
 -- The table is built on first use (ns.LoadSoonData), not at login.
 local _, ns = ...
 
@@ -2015,16 +2017,12 @@ function ns.LoadSoonData() return {
     [282707] = {"Arcanum of Binding", 12, 0},
     [283387] = {"Scrawled Note", 15, 4},
     [284042] = {"Eluvi'tor", 2, 7},
-    [284066] = {"Husk of the Husk", 4, 6},
-    [284161] = {"Treads of Rotting Flesh", 4, 1},
     [284163] = {"Scarlet Hearthstone", 15, 0},
     [284270] = {"Ancient Giant's Gaze", 4, 4},
     [284699] = {"Still Water Band", 4, 0},
     [284716] = {"Band of the Better Half", 4, 0},
     [284848] = {"Diamond Studded Belt", 4, 4},
     [286408] = {"Sword of Mourning", 2, 8},
-    [286609] = {"Krellack's Carapace", 4, 6},
-    [286612] = {"Sand-Covered Silk Sash", 4, 1},
     [286641] = {"Cannibal's Cleaver", 2, 1},
     [286645] = {"Reforged Atal'ai Spear", 2, 6},
     [287060] = {"Rezlak's Spare Knife", 2, 16},
@@ -2071,5 +2069,23 @@ function ns.LoadSoonData() return {
     284865, 285326, 285874, 286014, 286203, 286413, 286542, 286543, 286544, 286545, 286546, 286559,
     286599, 286669, 286736, 286738, 286739, 286747, 287027, 287065, 287423, 287960, 287961, 287962,
     287965, 287970, 288506, 288619, 288998, 289291, 289293, 289555,
+  },
+  patch = {
+    added = {},
+    removed = {
+    },
+    changed = {
+      [272000] = {"bind", 0, 1},
+      [272001] = {"bind", 0, 1},
+      [272014] = {"bind", 0, 1},
+      [272015] = {"bind", 0, 1},
+      [272016] = {"bind", 0, 1},
+      [273125] = {"sell", 25000, 5000, "buy", 100000, 20000},
+      [273127] = {"sell", 25000, 5000, "buy", 100000, 20000},
+      [273128] = {"sell", 25000, 5000, "buy", 100000, 20000},
+      [273129] = {"sell", 25000, 5000, "buy", 100000, 20000},
+      [273130] = {"sell", 25000, 5000, "buy", 100000, 20000},
+      [273131] = {"sell", 25000, 5000, "buy", 100000, 20000},
+    },
   },
 } end

@@ -59,7 +59,7 @@ local function columnWidths(rows, drawn)
     if r.type == "entry" then
       if r.detail and r.detail ~= "" then detail = true end
       if r.tag then tag = true end
-      if r.onRemove then x = true end
+      if r.onRemove or r.onAdd then x = true end
       for _, key in ipairs(NUM_COLS) do
         local v = r[key]
         if v ~= nil and v ~= "" then
@@ -227,6 +227,29 @@ local function makeRow(list, view)
   end)
   x:Hide()
   row.x = x
+  -- add (rows with onAdd: put it in the Planner), in the same place
+  local plus = K.IconButton(row, "plus", 18)
+  plus:SetPoint("RIGHT", row, "RIGHT", -12, 0)
+  plus:SetFrameLevel(row:GetFrameLevel() + 3)
+  T.SetBorder(plus.edges, { 0, 0, 0, 0 })
+  plus.glyph:SetColor(C.dim)
+  plus:SetScript("OnEnter", function(self)
+    self.glyph:SetColor(C.accent)
+    local it = row.item
+    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    GameTooltip:SetText(it and it.addTip or "Add", 1, 1, 1, 1, true)
+    GameTooltip:Show()
+  end)
+  plus:SetScript("OnLeave", function(self)
+    self.glyph:SetColor(C.dim)
+    if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+  end)
+  plus:SetScript("OnClick", function()
+    local it = row.item
+    if it and it.onAdd then it.onAdd(); view:Reload() end
+  end)
+  plus:Hide()
+  row.plus = plus
   row.tagBox = K.Tag(row)
   row.spec = {}
   for i, col in ipairs(ENTRY_COLUMNS) do
@@ -343,7 +366,7 @@ local function showParts(row, mode)
   local sortHead = mode == "sorthead"   -- drawn in the entry columns themselves, so it lays out like every row
   for _, key in ipairs(TEXT_COLS) do row.cols[key]:SetShown(entry or sortHead) end
   row.iconBox:SetShown(entry)
-  if not entry then row.tagBox:Hide(); row.x:Hide() end
+  if not entry then row.tagBox:Hide(); row.x:Hide(); row.plus:Hide() end
   row.title:SetShown(section)
   row.foldR:SetShown(false)
   row.foldD:SetShown(false)
@@ -519,6 +542,7 @@ local function updateRow(row, it, view)
     setStyle(row.cols.c5, "regular", 12, C.sub)
     row.cols.c5:SetText(it.c5 or "")
     row.x:SetShown(it.onRemove ~= nil)
+    row.plus:SetShown(it.onAdd ~= nil and it.onRemove == nil)
     applyWidths(row, view)
     local name = it.name
     if it.liveName then   -- items the data has no name for: the client's, once loaded
@@ -753,6 +777,18 @@ function V.Create(parent)
   local subtitle = T.Text(head, "regular", 12.5, C.sub)
   subtitle:SetPoint("TOPLEFT", icon, "RIGHT", 14, -4)
 
+  -- a page's own name filter (page.search = { text, onChange }): typed here, the page is built again
+  local find = K.Input(head, "Filter by name")
+  find:SetSize(230, 30)
+  find:Hide()
+  local findTimer
+  find.onChange = function(text, user)
+    if not user or not page or not page.search then return end
+    page.search.onChange(text)
+    if findTimer then findTimer:Cancel() end
+    findTimer = C_Timer.NewTimer(0.25, function() findTimer = nil; f:Reload() end)
+  end
+
   local MAP_KINDS = { item = true, npc = true, object = true, quest = true }
 
   -- right to left: Add to Planner (items), Share, Show on map; the title ends before the last one shown
@@ -768,8 +804,10 @@ function V.Create(parent)
     if p and mapBtn:IsShown() then
       mapBtn:SetLabel(ns.Map.IsShowing(p.kind, p.id) and "Hide from map" or "Show on map")
     end
+    find:SetShown(p ~= nil and p.search ~= nil)
+    if find:IsShown() and not find.edit:HasFocus() then find:SetText(p.search.text or "") end
     local last
-    for _, b in ipairs({ addGoal, share, mapBtn }) do
+    for _, b in ipairs({ find, addGoal, share, mapBtn }) do
       if b:IsShown() then
         b:ClearAllPoints()
         if last then b:SetPoint("RIGHT", last, "LEFT", -8, 0) else b:SetPoint("RIGHT", -20, 0) end

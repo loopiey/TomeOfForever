@@ -45,6 +45,12 @@ WATCH = {
     266153: "Taldramir, the Whispering Wood",
 }
 DB_SOURCES = ("2", "3", "4", "6", "14", "15")   # the database's item fields: drops, rewards, vendors
+# "This patch": the ItemSparse fields compared with the build before, by the short name the addon knows them by
+CHANGE_FIELDS = (("name", "Display_lang"), ("quality", "OverallQualityID"), ("ilvl", "ItemLevel"),
+                 ("req", "RequiredLevel"), ("bind", "Bonding"), ("sell", "SellPrice"), ("buy", "BuyPrice"),
+                 ("classes", "AllowableClass"), ("unique", "MaxCount"), ("speed", "ItemDelay"), ("set", "ItemSet"),
+                 ("skill", "RequiredSkillRank"), ("stack", "Stackable"))
+STAT_FIELDS = [f"StatModifier_bonusStat_{i}" for i in range(10)] + [f"StatPercentEditor_{i}" for i in range(10)]
 
 
 def eg_builds(fresh):
@@ -189,7 +195,8 @@ def main():
     item = {int(r["ID"]): r for r in G.rows(G.fetch("Item", b, fresh))}
     sparse = {int(r["ID"]): r for r in G.rows(G.fetch("ItemSparse", b, fresh))}
     prev = args.prev or prev_build(b)
-    before = {int(r["ID"]) for r in G.rows(G.fetch("ItemSparse", prev, False))} if prev else None
+    before_rows = {int(r["ID"]): r for r in G.rows(G.fetch("ItemSparse", prev, False))} if prev else None
+    before = set(before_rows) if before_rows is not None else None
 
     def skip(name):
         return not name or any(s in name for s in SKIP)
@@ -219,10 +226,31 @@ def main():
         if iid not in sparse and iid not in server and iid not in locked:
             locked.append(iid)
     locked.sort()
-    write(b, prev, hot_build, items, srv, locked)
+    patch = diff(before_rows, sparse, skip) if before_rows is not None else None
+    write(b, prev, hot_build, items, srv, locked, patch)
 
 
-def write(build, prev, hot_build, items, srv, locked):
+def diff(old, new, skip):
+    """What this build changed on items: added ids, removed {id: name}, changed {id: [(field, old, new), ...]}."""
+    def val(r, col):
+        v = r.get(col, "")
+        return v if col == "Display_lang" else int(float(v or 0))
+    added = sorted(i for i in new if i not in old and not skip(new[i]["Display_lang"]))
+    removed = {i: old[i]["Display_lang"] for i in old if i not in new and not skip(old[i]["Display_lang"])}
+    changed = {}
+    for i in new.keys() & old.keys():
+        a, b = old[i], new[i]
+        if skip(b["Display_lang"]):
+            continue
+        out = [(short, val(a, col), val(b, col)) for short, col in CHANGE_FIELDS if val(a, col) != val(b, col)]
+        if any(a.get(c) != b.get(c) for c in STAT_FIELDS):
+            out.append(("stats", 0, 0))
+        if out:
+            changed[i] = out
+    return {"added": added, "removed": removed, "changed": changed}
+
+
+def write(build, prev, hot_build, items, srv, locked, patch=None):
     shared = {i: r["seen"] for d in (items, srv) for i, r in d.items() if r.get("seen")}
     out = io.StringIO()
     w = out.write
@@ -234,6 +262,8 @@ def write(build, prev, hot_build, items, srv, locked):
     w("-- items[id] = { name, quality, item level, required level, class, subclass, inventory type, classes (bits,\n")
     w("--   -1 all), new (1: not in the build before) }; server[id] = { name, class, subclass }; locked = { id... }\n")
     w("-- seen[id] = { how (loot, vendor, chat), how many players }: TOF players shared that they saw it\n")
+    w("-- patch = { added = { id... }, removed = { [id] = name }, changed = { [id] = { field, old, new, ... } } }: what\n")
+    w("--   this build changed on any item against prev (fields: tools/gen_soon.py CHANGE_FIELDS; stats: changed)\n")
     w("-- The table is built on first use (ns.LoadSoonData), not at login.\n")
     w("local _, ns = ...\n\n")
     w("function ns.LoadSoonData() return {\n")
@@ -259,11 +289,27 @@ def write(build, prev, hot_build, items, srv, locked):
     w("  },\n  locked = {\n")
     for i in range(0, len(locked), 12):
         w("    " + " ".join(f"{iid}," for iid in locked[i:i + 12]) + "\n")
-    w("  },\n} end\n")
+    w("  },\n")
+    if patch is not None:
+        w("  patch = {\n    added = {")
+        w(" ".join(f"{i}," for i in patch["added"]))
+        w("},\n    removed = {\n")
+        for iid in sorted(patch["removed"]):
+            w(f"      [{iid}] = {G.lua_str(patch['removed'][iid])},\n")
+        w("    },\n    changed = {\n")
+        for iid in sorted(patch["changed"]):
+            vals = []
+            for short, a, b in patch["changed"][iid]:
+                vals += [G.lua_str(short), G.lua_str(a) if isinstance(a, str) else str(a),
+                         G.lua_str(b) if isinstance(b, str) else str(b)]
+            w(f"      [{iid}] = {{{', '.join(vals)}}},\n")
+        w("    },\n  },\n")
+    w("} end\n")
     with open(OUT, "w", encoding="utf-8", newline="\n") as f:
         f.write(out.getvalue())
     print(f"wrote {os.path.normpath(OUT)}: {len(items)} readable, {len(srv)} server, {len(locked)} locked, "
-          f"{len(shared)} seen by players",
+          f"{len(shared)} seen by players" + (f"; patch: {len(patch['added'])} added, {len(patch['removed'])} removed, "
+                                              f"{len(patch['changed'])} changed" if patch else ""),
           file=sys.stderr)
 
 

@@ -1,5 +1,6 @@
 -- TOF's lines on the game's item tooltips (bags, bank, the auction house, loot, chat links): what the Planner needs,
--- which of your other characters hold it, its AH 7-day average, what vendors sell it for. Settings: Tooltips.
+-- which of your other characters hold it, its AH 7-day average, what vendors sell it for, what it disenchants into and
+-- the best way to sell it. Settings: Tooltips.
 -- Added after the game fills the tooltip (TooltipDataProcessor, or OnTooltipSetItem on older clients): nothing of
 -- Blizzard's is replaced.
 local _, ns = ...
@@ -11,6 +12,7 @@ ns.ItemTooltip = TT
 local LABEL = { 0.88, 0.71, 0.30 }
 local VALUE = { 0.90, 0.91, 0.93 }
 local MAX_ALTS = 3
+local BEST = { ah = "on the AH", vendor = "to a vendor", de = "disenchanted" }
 
 function TT.Enabled() return not (ns.db and ns.db.tooltipOff) end
 
@@ -47,13 +49,18 @@ function TT.Lines(id)
     if #alts > MAX_ALTS then bits[#bits + 1] = "+" .. (#alts - MAX_ALTS) end
     out[#out + 1] = { "Other characters", table.concat(bits, ", ") }
   end
-  if Auctionator and ns.Prices then
-    local sum = ns.Prices.Summary(id)
-    if sum and sum.avg7 then
+  local sum = Auctionator and ns.Prices and ns.Prices.Summary(id)
+  if sum then
+    if sum.avg7 then
       local change = ns.Pages.Change(sum)
       out[#out + 1] = { "AH 7-day average", R.Money(sum.avg7)
         .. ((change and change ~= 0) and ("  now " .. ns.Pages.ChangeText(change)) or "") }
     end
+  end
+  local uses = not (ns.db and ns.db.tooltipSellOff) and ns.Disenchant.Uses(id, sum or nil)
+  if uses and uses.de then out[#out + 1] = { "Disenchant", "≈ " .. R.Money(uses.de) } end
+  if uses and ((uses.ah and 1 or 0) + (uses.vendor and 1 or 0) + (uses.de and 1 or 0)) >= 2 then
+    out[#out + 1] = { "Best sold", BEST[uses.best] .. " · " .. R.Money(uses.each) }
   end
   local price, count = R.VendorOffer(id)
   if price then out[#out + 1] = { "Vendors sell it for", R.Money(price) .. (count > 1 and (" / " .. count) or "") } end

@@ -27,12 +27,14 @@ Core\Index.lua
 Data\Recipes.lua
 Data\Wings.lua
 Data\Soon.lua
+Data\Shared.lua
 Core\Recipes.lua
 Core\Inventory.lua
 Core\Mailbox.lua
 Core\Notify.lua
 Core\Opened.lua
 Core\Prices.lua
+Core\Disenchant.lua
 Core\Cooldowns.lua
 Core\Characters.lua
 Core\Alerts.lua
@@ -43,6 +45,7 @@ Core\Planner.lua
 Core\Crafting.lua
 Core\Pins.lua
 Core\Soon.lua
+Core\Looted.lua
 Core\Finds.lua
 Core\API.lua
 

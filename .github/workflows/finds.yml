@@ -1,5 +1,5 @@
 # Players share their finds as GitHub issues (the "Share your finds" form). On each new or edited one, and once a
-# day: add every issue up (tools/ingest_finds.py, into tools/finds.json), make the Coming soon data again with them,
+# day: add every issue up (tools/ingest_finds.py, into tools/finds.json), make the Coming soon and shared data again,
 # and open or update one pull request, data/finds. The issues are the store. Nothing is merged or released here.
 # An issue's text is only ever read as data by the script, never put into a command.
 name: Finds
@@ -63,26 +63,28 @@ jobs:
             python tools/ingest_finds.py
           fi
 
-      - name: Make the Coming soon data again
-        run: python tools/gen_soon.py --db-toc "$DB_TOC" --forever-db "$FDB"
+      - name: Make the Coming soon and shared data again
+        run: |
+          python tools/gen_soon.py --db-toc "$DB_TOC" --forever-db "$FDB"
+          python tools/gen_shared.py
 
       - name: Check the Lua
         run: |
           sudo apt-get install -y -qq lua5.1 > /dev/null
-          luac5.1 -p Data/Soon.lua
+          luac5.1 -p Data/Soon.lua Data/Shared.lua
 
       - name: Open or update the pull request
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if git diff --quiet -- tools/finds.json Data/Soon.lua && [ -z "$(git status --porcelain -- tools/finds.json)" ]; then
+          if git diff --quiet -- tools/finds.json Data/Soon.lua Data/Shared.lua && [ -z "$(git status --porcelain -- tools/finds.json)" ]; then
             echo "nothing new"; exit 0
           fi
           BRANCH="data/finds"
           git config user.name "github-actions[bot]"
           git config user.email "41898099+github-actions[bot]@users.noreply.github.com"
           git switch -c "$BRANCH"
-          git add tools/finds.json Data/Soon.lua
+          git add tools/finds.json Data/Soon.lua Data/Shared.lua
           git commit -q -m "Shared finds"
           git push -q -f origin "$BRANCH"
           if [ "$(gh pr view "$BRANCH" --json state --jq .state 2>/dev/null)" = "OPEN" ]; then

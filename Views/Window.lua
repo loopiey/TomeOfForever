@@ -352,6 +352,15 @@ function UI.ShowSoon()
   win.tabs:Select("soon")
 end
 
+-- the Coming soon tab's Raid loot view
+function UI.ShowRaidLoot()
+  if not ready() then return end
+  ns.db.soonView = "raid"
+  win:Show()
+  win.tabs:Select("soon")
+  ns.Fire("SOON_CHANGED")   -- the tab's page is built again with that view
+end
+
 -- a tab by its key ("prices", "bank", "chars", ...)
 function UI.ShowTab(key)
   if not ready() then return end

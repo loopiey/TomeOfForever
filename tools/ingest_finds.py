@@ -10,8 +10,9 @@ Each line is what one player's TOF has kept so far, so a later issue from the sa
 per person, the highest count of each thing counts; then everyone's are added up. Not shipped with the addon.
 
 The line (Core/Finds.lua F.Export): "TOF1;b=<build>;v=<version>;" then records split by ";", fields by ",":
-  i,<item>,<how>[,<n|o><id>:<count>/...]        e,<encounter>,<kills>,<name>,<item>:<count>/...
+  i,<item>,<how>[,<n|o><id>:<count>/...]        e,<encounter>,<kills>,<name>,<item>:<count>/...[,<instance>]
   s,<item>,<copper each>,<n<npc>>               r,<item>,<name>          c,<recipe>,<item>:<n>/...[,<item>:<n>]
+  d,<npc>,<kills>,<item>:<count>/...            (the player's own kills of that NPC and what the corpses had)
 """
 import argparse
 import json
@@ -59,7 +60,7 @@ def parse(text):
         return None
     parts = m.group(0).split(";")
     head = {"build": 0, "version": "?"}
-    rec = {"items": {}, "bosses": {}, "vendors": {}, "revealed": {}, "recipes": {}}
+    rec = empty()
     bad = 0
     for p in parts[1:]:
         if not p:
@@ -77,7 +78,10 @@ def parse(text):
                 rec["items"][str(num(f[1]))] = {"how": how, "from": counts(f[3], True) if len(f) > 3 else {}}
             elif f[0] == "e":
                 rec["bosses"][str(num(f[1]))] = {"kills": num(f[2], 0, 100000), "name": unquote(f[3])[:80],
-                                                 "items": counts(f[4]) if len(f) > 4 else {}}
+                                                 "items": counts(f[4]) if len(f) > 4 else {},
+                                                 "zone": unquote(f[5])[:80] if len(f) > 5 else ""}
+            elif f[0] == "d":
+                rec["drops"][str(num(f[1]))] = {"kills": num(f[2], 1, 1000000), "items": counts(f[3])}
             elif f[0] == "s":
                 npc = f[3] if len(f) > 3 and re.fullmatch(r"n\d{1,8}", f[3]) else None
                 rec["vendors"][str(num(f[1]))] = {"price": num(f[2], 1, 10**9), "npc": npc}
@@ -103,9 +107,15 @@ def merge_person(acc, rec):
         for k, v in e["from"].items():
             a["from"][k] = max(a["from"].get(k, 0), v)
     for bid, e in rec["bosses"].items():
-        a = acc["bosses"].setdefault(bid, {"kills": 0, "name": e["name"], "items": {}})
+        a = acc["bosses"].setdefault(bid, {"kills": 0, "name": e["name"], "items": {}, "zone": ""})
         a["kills"] = max(a["kills"], e["kills"])
         a["name"] = e["name"] or a["name"]
+        a["zone"] = e.get("zone") or a.get("zone", "")
+        for k, v in e["items"].items():
+            a["items"][k] = max(a["items"].get(k, 0), v)
+    for nid, e in rec["drops"].items():
+        a = acc["drops"].setdefault(nid, {"kills": 0, "items": {}})
+        a["kills"] = max(a["kills"], e["kills"])
         for k, v in e["items"].items():
             a["items"][k] = max(a["items"].get(k, 0), v)
     acc["vendors"].update(rec["vendors"])
@@ -116,12 +126,12 @@ def merge_person(acc, rec):
 
 
 def empty():
-    return {"items": {}, "bosses": {}, "vendors": {}, "revealed": {}, "recipes": {}}
+    return {"items": {}, "bosses": {}, "vendors": {}, "revealed": {}, "recipes": {}, "drops": {}}
 
 
 def add_up(people):
     """{person: merged records} -> the totals, with how many people saw each thing."""
-    out = {"items": {}, "bosses": {}, "vendors": {}, "revealed": {}, "recipes": {}, "people": len(people)}
+    out = {**empty(), "people": len(people)}
     for rec in people.values():
         for iid, e in rec["items"].items():
             a = out["items"].setdefault(iid, {"how": e["how"], "from": {}, "people": 0})
@@ -131,10 +141,17 @@ def add_up(people):
             for k, v in e["from"].items():
                 a["from"][k] = a["from"].get(k, 0) + v
         for bid, e in rec["bosses"].items():
-            a = out["bosses"].setdefault(bid, {"kills": 0, "name": e["name"], "items": {}, "people": 0})
+            a = out["bosses"].setdefault(bid, {"kills": 0, "name": e["name"], "items": {}, "people": 0, "zone": ""})
             a["people"] += 1
             a["kills"] += e["kills"]
             a["name"] = a["name"] or e["name"]
+            a["zone"] = a["zone"] or e.get("zone", "")
+            for k, v in e["items"].items():
+                a["items"][k] = a["items"].get(k, 0) + v
+        for nid, e in rec["drops"].items():
+            a = out["drops"].setdefault(nid, {"kills": 0, "items": {}, "people": 0})
+            a["people"] += 1
+            a["kills"] += e["kills"]
             for k, v in e["items"].items():
                 a["items"][k] = a["items"].get(k, 0) + v
         for iid, e in rec["vendors"].items():
@@ -176,7 +193,7 @@ def issues():
 
 
 def summary(head, rec):
-    bits = [f"{len(rec[k])} {k}" for k in ("items", "bosses", "vendors", "revealed", "recipes") if rec[k]]
+    bits = [f"{len(rec[k])} {k}" for k in ("items", "bosses", "vendors", "revealed", "recipes", "drops") if rec[k]]
     text = "Read: " + (", ".join(bits) or "nothing") + f" (game build {head['build']}, TOF {head['version']})."
     if head["bad"]:
         text += f" {head['bad']} part(s) couldn't be read and were skipped."
@@ -218,7 +235,8 @@ def main():
         json.dump(total, f, indent=1, sort_keys=True)
         f.write("\n")
     print(f"wrote {os.path.normpath(args.out)}: {total['people']} people, {len(total['items'])} items, "
-          f"{len(total['bosses'])} bosses, {len(total['vendors'])} vendors", file=sys.stderr)
+          f"{len(total['bosses'])} bosses, {len(total['vendors'])} vendors, {len(total['drops'])} NPCs' drops",
+          file=sys.stderr)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,8 @@
 -- Your finds: what you saw in the game that TOF's data has no source for, kept for the account, to share.
 --   items    Forever items (Coming soon, or no source known) you looted, saw linked in chat, or that were revealed:
 --            how, and which NPC or object they came from
---   bosses   raid and dungeon bosses: kills, and the items each kill gave (ENCOUNTER_LOOT_RECEIVED)
+--   bosses   raid and dungeon bosses: kills, the instance, and the items each kill gave (ENCOUNTER_LOOT_RECEIVED)
+-- Your drops (Core/Looted.lua) go in the line too: what NPCs you killed often enough dropped.
 -- With the vendors you visited (Core/Notify.lua) and the recipes the profession window reads differently
 -- (Core/Recipes.lua), they make one line to copy (F.Export) and paste in a GitHub issue: tools/ingest_finds.py adds
 -- everyone's up, and the next data has them. No character or realm names in it.
@@ -122,9 +123,13 @@ for _, ev in ipairs({ "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_GUILD", "CHAT_M
 end
 
 -- bosses: a kill, then the loot it gave
-local fight   -- { id, name } of the encounter on now
+local fight   -- { id, name, zone } of the encounter on now
+local function instanceName()
+  local name = GetInstanceInfo and GetInstanceInfo()
+  return (type(name) == "string" and U.Readable(name) and name ~= "") and name or nil
+end
 on("ENCOUNTER_START", function(id, name)
-  if U.Readable(id) and U.Readable(name) then fight = { id = id, name = name } end
+  if U.Readable(id) and U.Readable(name) then fight = { id = id, name = name, zone = instanceName() } end
 end)
 on("ENCOUNTER_END", function(id, name, _, _, success)
   if not ns.db or not U.Readable(id) or not U.Readable(success) then return end
@@ -133,6 +138,7 @@ on("ENCOUNTER_END", function(id, name, _, _, success)
     local e = b[id] or { items = {} }
     b[id] = e
     e.name = (U.Readable(name) and name) or e.name
+    e.zone = (fight and fight.id == id and fight.zone) or instanceName() or e.zone
     e.kills = (e.kills or 0) + 1
     e.at = time()
   end
@@ -142,6 +148,7 @@ on("ENCOUNTER_LOOT_RECEIVED", function(id, itemID)
   if not ns.db or not U.Readable(id) or not U.Readable(itemID) then return end
   local b = store().bosses
   local e = b[id] or { items = {}, name = fight and fight.id == id and fight.name or nil }
+  e.zone = e.zone or (fight and fight.id == id and fight.zone) or instanceName()
   b[id] = e
   e.items[itemID] = (e.items[itemID] or 0) + 1
   F.Note(itemID, "loot")
@@ -150,7 +157,8 @@ end)
 ---------------------------------------------------------------------------------------------------------------------
 -- The line to share: "TOF1;b=<build>;v=<version>;" then records, ";" between them, "," between fields:
 --   i,<item>,<how>[,<where>:<n>/...]       an item found
---   e,<encounter>,<kills>,<name>,<item>:<n>/...   a boss
+--   e,<encounter>,<kills>,<name>,<item>:<n>/...[,<instance>]   a boss
+--   d,<npc>,<kills>,<item>:<n>/...         your drops from an NPC (grey items left out)
 --   s,<item>,<copper each>,<npc>           a vendor sells it
 --   r,<item>,<name>                         revealed
 --   c,<recipe>,<item>:<n>/...[,<made>:<n>]  the profession window's reagents
@@ -174,13 +182,16 @@ end
 -- what there is to share, by kind
 function F.Counts()
   local s = ns.db and ns.db.finds or {}
-  local n = { items = 0, bosses = 0, vendors = 0, revealed = 0, recipes = 0 }
+  local n = { items = 0, bosses = 0, vendors = 0, revealed = 0, recipes = 0, drops = 0 }
   for _ in pairs(s.items or {}) do n.items = n.items + 1 end
   for _ in pairs(s.bosses or {}) do n.bosses = n.bosses + 1 end
   for _ in pairs(ns.db and ns.db.vendorSeen or {}) do n.vendors = n.vendors + 1 end
   for _ in pairs(ns.db and ns.db.revealed or {}) do n.revealed = n.revealed + 1 end
   for _ in pairs(ns.db and ns.db.liveRecipes or {}) do n.recipes = n.recipes + 1 end
-  n.total = n.items + n.bosses + n.vendors + n.revealed + n.recipes
+  for _, r in pairs(ns.db and ns.db.looted or {}) do
+    if (r.k or 0) >= ns.Looted.SHARE_KILLS and next(r.i or {}) then n.drops = n.drops + 1 end
+  end
+  n.total = n.items + n.bosses + n.vendors + n.revealed + n.recipes + n.drops
   return n
 end
 
@@ -195,7 +206,20 @@ function F.Export()
   end
   for _, id in ipairs(sortedKeys(s.bosses)) do
     local e = s.bosses[id]
-    out[#out + 1] = ("e,%d,%d,%s,%s"):format(id, e.kills or 0, esc(e.name), pairsText(e.items or {}))
+    local rec = ("e,%d,%d,%s,%s"):format(id, e.kills or 0, esc(e.name), pairsText(e.items or {}))
+    if e.zone then rec = rec .. "," .. esc(e.zone) end
+    out[#out + 1] = rec
+  end
+  local looted = ns.db.looted or {}
+  for _, npc in ipairs(sortedKeys(looted)) do
+    local r = looted[npc]
+    if (r.k or 0) >= ns.Looted.SHARE_KILLS then
+      local items = {}
+      for it, c in pairs(r.i or {}) do
+        if U.ItemQuality(it) ~= 0 then items[it] = c end
+      end
+      if next(items) then out[#out + 1] = ("d,%d,%d,%s"):format(npc, r.k, pairsText(items)) end
+    end
   end
   local seen = ns.db.vendorSeen or {}
   for _, id in ipairs(sortedKeys(seen)) do
