@@ -2,7 +2,7 @@
 -- made by tools/gen_soon.py). An item leaves the list once it is seen: by TOF players who shared their finds (the
 -- data's seen list), or here: an AH price, a bag, a vendor, a loot window, a chat link (Core/Finds.lua).
 -- Locked items (encrypted in the files, or held back by the server) are asked about once a day, a few a second: the
--- day the server answers for one, it is revealed and the bell says so.
+-- day the server answers for one, it is revealed: the Coming soon tab shows it, nothing else does.
 local _, ns = ...
 
 local U = ns.Util
@@ -11,7 +11,6 @@ ns.Soon = SN
 
 SN.ASK_EVERY = 86400      -- seconds between rounds of asking about the locked items
 SN.PER_TICK = 4           -- items asked about per second
-SN.NEW_DAYS = 7           -- a revealed item is news on the bell this long
 
 local data, lockedSet
 local function load()
@@ -134,11 +133,8 @@ local function reveal(id, name)
   ns.db.revealed = ns.db.revealed or {}
   if ns.db.revealed[id] then return end
   ns.db.revealed[id] = { name = name, at = time(), build = U.GameBuild() }
-  local link = U.ItemLink(id) or name
-  ns.Print("revealed in the game files: " .. link .. ".")
   if ns.Finds then ns.Finds.Note(id, "revealed") end
   ns.Fire("SOON_CHANGED")
-  if ns.Notify then ns.Notify.Changed() end
 end
 
 local function ask(id)
@@ -189,15 +185,9 @@ ns.On("GET_ITEM_INFO_RECEIVED", function(_, id, ok)
 end)
 
 ns.On("PLAYER_ENTERING_WORLD", function(_, login, reload)
-  if login or reload then C_Timer.After(45, function() SN.StartAsking() end) end
+  if not (login or reload) then return end
+  -- older versions put reveals on the bell: their dismissed keys go
+  local gone = ns.db and ns.db.notifyDismissed
+  if gone then for k in pairs(gone) do if type(k) == "string" and k:find("^revealed:") then gone[k] = nil end end end
+  C_Timer.After(45, function() SN.StartAsking() end)
 end)
-
--- revealed lately: for the bell (Core/Notify.lua)
-function SN.News()
-  local out, since = {}, time() - SN.NEW_DAYS * 86400
-  for id, r in pairs(SN.Revealed()) do
-    if (r.at or 0) >= since then out[#out + 1] = { id = id, name = r.name, at = r.at } end
-  end
-  table.sort(out, function(a, b) return a.at > b.at end)
-  return out
-end

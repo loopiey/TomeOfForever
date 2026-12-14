@@ -42,15 +42,18 @@ local function marketOf(sender)
   return "Neutral"
 end
 
-local function isKnown(all, e)
+-- how many kept purchases look like this one (same item, count, price, seller, within SAME): several identical
+-- stacks bought together are several purchases, so a match is counted, not just found
+local function sameKey(o, e)
+  return o.id == e.id and o.n == e.n and o.paid == e.paid and math.abs(o.at - e.at) <= SAME
+    and (o.seller == nil or e.seller == nil or o.seller == e.seller)
+end
+local function countKnown(all, e)
+  local n = 0
   for i = #all, math.max(1, #all - 500), -1 do
-    local o = all[i]
-    if o.id == e.id and o.n == e.n and o.paid == e.paid and math.abs(o.at - e.at) <= SAME
-      and (o.seller == nil or e.seller == nil or o.seller == e.seller) then
-      return true
-    end
+    if sameKey(all[i], e) then n = n + 1 end
   end
-  return false
+  return n
 end
 
 -- an item bought waits in the buyer's mailbox: count it there now
@@ -60,9 +63,11 @@ local function intoMail(rec, id, n)
   rec.mail[id] = (rec.mail[id] or 0) + n
 end
 
-local function keep(e, toMail)
+-- copies: how many purchases like e there are (a mailbox with three identical "Auction won" mails: 3). Only those
+-- not kept yet are added. A purchase the game just confirmed is always new (copies nil).
+local function keep(e, toMail, copies)
   local all = purchases()
-  if isKnown(all, e) then return false end
+  if copies and countKnown(all, e) >= copies then return false end
   all[#all + 1] = e
   table.sort(all, function(a, b) return a.at < b.at end)
   while #all > KEEP do table.remove(all, 1) end
@@ -257,6 +262,7 @@ local function readInvoices()
   local n = GetInboxNumItems()
   if type(n) ~= "number" or not U.Readable(n) then return end
   local now = time()
+  local found = {}
   for i = 1, n do
     readSale(i, now)
     local ok, kind, _, seller, bid = pcall(GetInboxInvoiceInfo, i)
@@ -264,11 +270,17 @@ local function readInvoices()
       local _, _, sender, _, _, _, daysLeft = GetInboxHeaderInfo(i)
       local _, id, _, count = GetInboxItem(i, 1)
       if readable(id, count, daysLeft) and type(id) == "number" and type(count) == "number" and type(daysLeft) == "number" then
-        keep({ id = id, n = count, paid = bid, seller = (type(seller) == "string" and U.Readable(seller)) and seller or nil,
+        found[#found + 1] = { id = id, n = count, paid = bid, seller = (type(seller) == "string" and U.Readable(seller)) and seller or nil,
           at = math.floor(now - (MAIL_DAYS - daysLeft) * 86400), market = marketOf(U.Readable(sender) and sender or nil),
-          who = inv().me }, false)   -- read from the mailbox itself: already counted there
+          who = inv().me }
       end
     end
+  end
+  -- identical mails are separate purchases: each kept up to the number of such mails in the box
+  for i, e in ipairs(found) do
+    local copies = 0
+    for j = 1, #found do if sameKey(found[j], e) then copies = copies + 1 end end
+    keep(e, false, copies)   -- read from the mailbox itself: already counted there
   end
 end
 

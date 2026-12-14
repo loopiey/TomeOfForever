@@ -3,8 +3,9 @@
 --  * the trade helper's list: what of your plan to hand over (Views/Crafting.lua shows it beside the trade window)
 --  * you as a crafter (per character): listed or not, your fee, a note
 --  * the crafter network: TOF players ask "who can craft this?" and post craft requests; listed crafters who know the
---    recipe answer by whisper. Addon messages only: your guild, and with "Everyone" a hidden channel. Online means
---    "answered a moment ago": nothing is checked on a timer.
+--    recipe answer by whisper. Addon messages through your guild only: on Forever a chat channel drops addon messages,
+--    so TOF joins none (it leaves the TOFCrafters channel older versions joined). Online means "answered a moment
+--    ago": nothing is checked on a timer.
 local _, ns = ...
 
 local U, R = ns.Util, ns.Recipes
@@ -156,8 +157,8 @@ local function clean(text)
 end
 function CR.SetMyNote(text) me().note = clean(text); ns.Fire("CRAFTERS_CHANGED") end
 
--- "guild" (the default), "all" (guild and the hidden channel) or "off"
-function CR.Network() return (ns.db and ns.db.craftNet) or "guild" end
+-- "guild" (the default) or "off". "all" (guild and a hidden channel) was an older choice: it is "guild" now.
+function CR.Network() return (ns.db and ns.db.craftNet == "off") and "off" or "guild" end
 
 local function channelId()
   if not GetChannelName then return nil end
@@ -165,23 +166,22 @@ local function channelId()
   return (id and id > 0) and id or nil
 end
 
-local function joinChannel()
-  if CR.Network() == "all" and not channelId() and JoinTemporaryChannel then JoinTemporaryChannel(CHANNEL) end
+-- the channel older versions joined: it took a low number (/1) from the player's own channels
+local function leaveOldChannel()
+  if ns.db and ns.db.craftNet == "all" then ns.db.craftNet = nil end
+  if channelId() and LeaveChannelByName then LeaveChannelByName(CHANNEL) end
 end
 
 function CR.SetNetwork(v)
-  ns.db.craftNet = (v ~= "guild") and v or nil
-  if v == "all" then joinChannel()
-  elseif channelId() and LeaveChannelByName then LeaveChannelByName(CHANNEL) end
+  ns.db.craftNet = (v == "off") and "off" or nil
   ns.Fire("CRAFTERS_CHANGED")
 end
 
--- where a question goes: { "guild", "channel" }, empty when nowhere
+-- where a question goes: { "guild" }, empty when nowhere
 function CR.Reach()
   local out = {}
   if CR.Network() == "off" then return out end
   if IsInGuild and IsInGuild() then out[#out + 1] = "guild" end
-  if CR.Network() == "all" and channelId() then out[#out + 1] = "channel" end
   return out
 end
 
@@ -190,8 +190,7 @@ local function broadcast(msg)
   if not (CI and CI.SendAddonMessage) then return false end
   local sent = false
   for _, where in ipairs(CR.Reach()) do
-    if where == "guild" then pcall(CI.SendAddonMessage, PREFIX, msg, "GUILD")
-    else pcall(CI.SendAddonMessage, PREFIX, msg, "CHANNEL", channelId()) end
+    if where == "guild" then pcall(CI.SendAddonMessage, PREFIX, msg, "GUILD") end
     sent = true
   end
   return sent
@@ -431,9 +430,9 @@ ns.Listen("LOADED", function()
   wakeForRequests()
 
   ns.On("CHAT_MSG_ADDON", function(_, prefix, text, channel, sender) receive(prefix, text, channel, sender) end)
-  -- the hidden channel, a moment after the game has joined its own (so it doesn't take one of their numbers)
+  -- out of the channel older versions joined, once the game has joined its own
   ns.On("PLAYER_ENTERING_WORLD", function(_, initial)
-    if initial and CR.Network() == "all" and C_Timer then C_Timer.After(8, joinChannel) end
+    if initial and C_Timer then C_Timer.After(8, leaveOldChannel) end
   end)
 
   ns.On("TRADE_SHOW", function()

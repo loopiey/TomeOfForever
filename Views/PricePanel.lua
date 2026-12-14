@@ -91,7 +91,7 @@ function PP.Create(parent)
   local item
   local alertLabel = T.Text(body, "regular", 11.5, C.dim)
   alertLabel:SetPoint("TOPLEFT", 20, -140)
-  alertLabel:SetText("Alert at or below")
+  alertLabel:SetText("Alert below")
   local alertBox = CreateFrame("EditBox", nil, body)
   alertBox:SetSize(84, 22)
   alertBox:SetPoint("LEFT", alertLabel, "RIGHT", 8, 0)
@@ -102,12 +102,29 @@ function PP.Create(parent)
   alertBox:SetTextInsets(4, 4, 0, 0)
   T.Fill(alertBox, C.input)
   alertBox.edges = T.Border(alertBox, C.chip)
+  -- a red x beside the box takes the alert away (shown while there is one)
+  local alertClear = K.IconButton(body, "close", 18)
+  alertClear:SetPoint("LEFT", alertBox, "RIGHT", 4, 0)
+  T.SetBorder(alertClear.edges, { 0, 0, 0, 0 })
+  alertClear.glyph:SetColor(C.red)
+  alertClear:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetText("Clear the alert", 1, 1, 1)
+    GameTooltip:Show()
+  end)
+  alertClear:SetScript("OnLeave", function(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
   local function showAlert()
     local v = item and ns.Alerts.Get(item)
     alertBox:SetText(v and R.MoneyText(v) or "off")
     local c = v and C.accent or C.muted
     alertBox:SetTextColor(c[1], c[2], c[3])
+    alertClear:SetShown(v ~= nil)
   end
+  alertClear:SetScript("OnClick", function()
+    if item then ns.Alerts.Set(item, nil) end
+    alertBox:ClearFocus()
+    showAlert()
+  end)
   alertBox:SetScript("OnEditFocusGained", function(self)
     T.SetBorder(self.edges, C.accent)
     if not ns.Alerts.Get(item) then self:SetText("") end
@@ -129,11 +146,27 @@ function PP.Create(parent)
   alertBox:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:SetText("Price alert", 1, 1, 1)
-    GameTooltip:AddLine("When a scan finds this item at or below this price, TOF says so in chat and on the Welcome "
-      .. "page. Type 3g, 2g 50s or 75s, then Enter. Empty: no alert.", 0.6, 0.64, 0.7, true)
+    GameTooltip:AddLine("When a scan finds this item at this price or below, TOF says so in chat and on the Notifications "
+      .. "tab. Type 3g, 2g 50s or 75s, then Enter. The red x clears it.", 0.6, 0.64, 0.7, true)
     GameTooltip:Show()
   end)
   alertBox:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+  -- in the bar, left of the day ranges: leave this item out of the Prices tab's lists (its prices are still kept)
+  local hideChip = K.Chip(bar, "Hide from Prices")
+  hideChip:SetHeight(22)
+  hideChip:SetPoint("RIGHT", last, "LEFT", -14, 0)
+  hideChip.tooltip = "Leave this item out of the Prices tab's lists; its prices are still kept. The tab's Hidden filter lists what you hid."
+  local function showHidden()
+    local on = item ~= nil and ns.Prices.Hidden(item)
+    hideChip:SetLabel(on and "Show in Prices" or "Hide from Prices")
+    hideChip:SetActive(on)
+  end
+  hideChip:SetScript("OnClick", function()
+    if not item then return end
+    ns.Prices.SetHidden(item, not ns.Prices.Hidden(item))
+    showHidden()
+  end)
 
   -----------------------------------------------------------------------------------------------------------------
   -- the chart
@@ -347,6 +380,8 @@ function PP.Create(parent)
     daysLine:SetText((sum.days == 1 and "1 day" or (sum.days .. " days")) .. " · "
       .. (sum.scans == 1 and "1 scan" or (sum.scans .. " scans")) .. " in the last 14 days")
     if not alertBox:HasFocus() then showAlert() end
+    hideChip:SetShown(not fold)
+    showHidden()
     draw()
   end
 

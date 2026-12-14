@@ -33,7 +33,7 @@ local CARDS = {
     text = "Reagents running low, cooldowns ready, price alerts. A bell on your screen counts them." },
   { tab = "settings", icon = ns.ICONS.settings, title = "Settings",
     text = "Map pins, chat links, tooltips, the bell, guild sharing, AH prices." },
-  { tab = "search", page = "soon", icon = ns.ICONS.soon, title = "Coming soon",
+  { tab = "soon", icon = ns.ICONS.soon, title = "Coming soon",
     text = "Items in the game files that nobody has seen in the game yet. Share what you find." },
   { link = W.LINKS, icon = ns.ICONS.links, title = "Updates",
     text = "New versions of Tome of Forever, on CurseForge and GitHub." },

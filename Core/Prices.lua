@@ -13,6 +13,9 @@
 --     d = { day, low, high, qty, ... }  one entry per older day, up to KEEP days
 --   ever = { [itemID] = "low,high" }  the lowest and highest price ever seen, kept after its days leave
 --   folded = the day every item was last folded
+--   lastFull = when the last full scan started: a run of FULL_MIN or more prices with no gap over SAME_SCAN (what it
+--     didn't find was not on the AH then: the Prices tab's Missing)
+-- ns.db.priceHidden = { [itemID] = true }: left out of the Prices tab's lists (Hide from Prices); prices still kept
 -- A new day folds the previous days into the packed strings (spread over frames, see Core/Async.lua).
 local _, ns = ...
 
@@ -26,6 +29,7 @@ PH.LABEL = { Alliance = "Alliance AH", Horde = "Horde AH", Neutral = "Neutral AH
 PH.COLOR = { Alliance = "blue", Horde = "red", Neutral = "purple" }   -- theme colors
 local EPOCH = time({ year = 2020, month = 1, day = 1, hour = 0 })   -- Auctionator counts days from here too
 local SAME_SCAN = 60          -- seconds: a second write of one item within this is the same scan
+PH.FULL_MIN = 300             -- prices in one run that make it a full scan
 
 -- the zones whose only auction house is a neutral one: Stranglethorn (Booty Bay), Tanaris (Gadgetzan),
 -- Winterspring (Everlook)
@@ -180,10 +184,34 @@ local function record(key, dbKey, price, available)
   return id
 end
 
+-- the run of prices coming in now: { key, start, last, n }; FULL_MIN of them is a full scan
+local run
+local function noteRun(key)
+  local now = time()
+  if not run or run.key ~= key or now - run.last > SAME_SCAN then run = { key = key, start = now, last = now, n = 0 } end
+  run.last, run.n = now, run.n + 1
+  if run.n == PH.FULL_MIN then market(key).lastFull = run.start end
+end
+
+-- when the last full scan of a market started (nil: none seen yet)
+function PH.LastFull(key)
+  local p = ns.db and ns.db.prices
+  local m = p and p.markets and p.markets[key or PH.View()]
+  return m and m.lastFull
+end
+
+function PH.Hidden(id) return ns.db and ns.db.priceHidden and ns.db.priceHidden[id] == true or false end
+function PH.SetHidden(id, on)
+  ns.db.priceHidden = ns.db.priceHidden or {}
+  ns.db.priceHidden[id] = on and true or nil
+  ns.Fire("PRICES_READY")
+end
+
 local function onSetPrice(_, dbKey, price, available)
   if not PH.Recording() or type(dbKey) ~= "string" or not dbKey:find("^%d+$") then return end
   if type(price) ~= "number" or price <= 0 then return end
   local key = atAH or faction()
+  noteRun(key)
   local id = record(key, dbKey, price, available)
   if id then
     stamp = stamp + 1
@@ -395,7 +423,7 @@ function PH.Summary(id, key)
     first = first and math.min(first, d) or d
   end
   local last = h.samples[#h.samples]
-  local now, at = last and last[2], last and last[1]
+  local now, at, qty = last and last[2], last and last[1], last and last[3]
   if not now then
     local d = h.days[#h.days]
     now, at = d and d[2], d and (EPOCH + d[1] * 86400)
@@ -404,7 +432,7 @@ function PH.Summary(id, key)
   for _ in pairs(perDay) do days = days + 1 end
   return { now = now, at = at, avg7 = n > 0 and math.floor(sum / n) or nil, avg30 = n30 > 0 and math.floor(sum30 / n30) or nil,
     low30 = low, high30 = high, min = min, max = max,
-    firstDay = first, days = days, scans = #h.samples }
+    firstDay = first, days = days, scans = #h.samples, days7 = n, qty = qty }
 end
 
 -- One entry per day with a price, oldest first: { day, low, high, qty, scans }. Days from the last RAW_DAYS come

@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        In the game: **/db soon**, then **Share your finds**, then **Copy your finds**. Press Ctrl+C there, and Ctrl+V below.
+        In the game: **/db soon** (the Coming soon tab), then click **Share your finds**. Press Ctrl+C in the box, and Ctrl+V below.
 
         The line holds item, NPC and boss IDs, kill and drop counts, vendor prices and recipe reagents. It has no character or realm names. Everything posted here is public.
 

@@ -364,9 +364,9 @@ local function crafterRows(rows, id, rid)
   local reach = CR.Reach()
   if #reach == 0 then
     note(rows, CR.Network() == "off" and "The crafter network is off (Crafters tab)."
-      or "Not in a guild: set the crafter network to Everyone (Crafters tab) to ask other players.")
+      or "Not in a guild: the crafter network goes through your guild.")
   else
-    local where = #reach == 2 and "your guild and the crafter channel" or (reach[1] == "guild" and "your guild" or "the crafter channel")
+    local where = "your guild"
     local name = R.ItemName(id) or "it"
     rows[#rows + 1] = { type = "entry", kind = "info", id = 0, name = "Ask who can craft it", icon = ns.ICONS.search,
       detail = dim("asks " .. where .. " · listed crafters who know it answer"),
@@ -1339,9 +1339,14 @@ end
 
 local PRICE_FILTERS = {
   { "all", "All" }, { "planner", "Planner" }, { "yours", "You have" },
-  { "below", "Below average" }, { "above", "Above average" }, { "alerts", "Alerts" }, { "crafts", "Your crafts" },
-  { "bought", "Bought" }, { "sold", "Sold" },
+  { "below", "Below average" }, { "above", "Above average" }, { "missing", "Missing" }, { "alerts", "Alerts" },
+  { "crafts", "Your crafts" }, { "bought", "Bought" }, { "sold", "Sold" }, { "hidden", "Hidden" },
 }
+-- Below and Above leave out what only makes noise: grey items, items with prices on fewer than MOVE_DAYS of the last
+-- 7 days, and (Above) items with fewer than MOVE_QTY up for sale, where one odd listing is the whole price
+local MOVE_DAYS, MOVE_QTY = 3, 3
+local MISSING_DAYS = 30   -- Missing: seen on the AH in these days, not in the last full scan
+local SAME_RUN = 120      -- seconds: a price this close before the full scan started is that scan's
 
 -- a purchase as a row: what, how many at how much each, who bought it from whom, when
 local function purchaseDetail(e)
@@ -1467,16 +1472,25 @@ function P.SetBoughtSort(key)
 end
 
 -- who bought it, and from whom
+-- the auction house a purchase or sale was at, in its color (Bought and Sold list every house)
+local function houseText(market)
+  local PH = ns.Prices
+  local c = market and PH.COLOR[market] and ns.Theme.C[PH.COLOR[market]]
+  return c and U.Color(c.hex, market) or nil
+end
+
 local function purchaseWho(e)
   local rec = ns.Inventory.Get(e.who)
   local bits = {}
   if rec and rec.name then bits[#bits + 1] = who(rec, rec.name) end
   if e.seller then bits[#bits + 1] = "from " .. e.seller end
+  bits[#bits + 1] = houseText(e.market)
   return table.concat(bits, " · ")
 end
 
--- what you bought at this auction house: amount, item, each, total, who and from whom, date
-local function boughtRows(page, rows, market)
+-- what you bought at every auction house: amount, item, each, total, who and from whom (and where), date
+local function boughtRows(page, rows)
+  local market = nil
   local MB = ns.Mailbox
   local list = MB.Purchases(nil, market)
   local day = MB.Spent(time() - 86400, market)
@@ -1530,7 +1544,8 @@ end
 
 -- what you sold at this auction house (from its "Auction successful" mails): amount, item, each, total, what you got
 -- after the house's cut, who sold it to whom, date
-local function soldRows(page, rows, market)
+local function soldRows(page, rows)
+  local market = nil   -- every auction house
   local MB = ns.Mailbox
   local list = MB.Sales(market)
   local day = MB.Earned(time() - 86400, market)
@@ -1570,6 +1585,7 @@ local function soldRows(page, rows, market)
     local bits = {}
     if rec and rec.name then bits[#bits + 1] = who(rec, rec.name) end
     if e.buyer then bits[#bits + 1] = "to " .. e.buyer end
+    bits[#bits + 1] = houseText(e.market)
     local row = { type = "entry", kind = e.id and "item" or "info", id = e.id or 0, name = x.name,
       lead = tostring(e.n or 1), c1 = R.Money(x.each), c2 = R.Money(e.price), c3 = R.Money(x.got),
       c5 = table.concat(bits, " · "), num = purchaseWhen(e.at) }
@@ -1610,14 +1626,32 @@ local function pricesPage(_, state)
   local list, latest = {}, nil
   local made = crafts(all)
   local counts = { all = 0, planner = 0, yours = 0, below = 0, above = 0, alerts = 0, crafts = #made,
-    bought = #ns.Mailbox.Purchases(nil, view), sold = #ns.Mailbox.Sales(view) }
+    bought = #ns.Mailbox.Purchases(), sold = #ns.Mailbox.Sales() }
   local AL = ns.Alerts
   local filter = state.priceFilter or "all"
+  counts.missing, counts.hidden = 0, 0
+  local lastFull = PH.LastFull(view)
+  local now = time()
+  local function moves(id, sum, change, up)
+    if change == nil or (sum.days7 or 0) < MOVE_DAYS then return false end
+    if up then
+      if change < ABOVE or (sum.qty or 0) < MOVE_QTY then return false end
+    elseif change > BELOW then
+      return false
+    end
+    return U.ItemQuality(id) ~= 0   -- grey: vendor trash
+  end
   for id, sum in pairs(all) do
     if sum.now then
       local change = P.Change(sum)
-      local tags = { all = true, planner = planner[id], yours = owned[id],
-        below = change ~= nil and change <= BELOW, above = change ~= nil and change >= ABOVE, alerts = AL.Get(id) ~= nil }
+      local tags
+      if PH.Hidden(id) then
+        tags = { hidden = true }
+      else
+        tags = { all = true, planner = planner[id], yours = owned[id],
+          below = moves(id, sum, change, false), above = moves(id, sum, change, true), alerts = AL.Get(id) ~= nil,
+          missing = lastFull ~= nil and sum.at ~= nil and sum.at < lastFull - SAME_RUN and sum.at >= now - MISSING_DAYS * 86400 }
+      end
       for k, on in pairs(tags) do if on then counts[k] = counts[k] + 1 end end
       if tags[filter] then
         local name = priceName(id)
@@ -1630,12 +1664,16 @@ local function pricesPage(_, state)
   note(rows, ("%d items · last scan %s · Change: now against the 7-day average. Below and Above: %d%% or more. Min and Max: lowest and highest ever seen.")
     :format(counts.all, latest and ns.Inventory.Ago(latest) or "never", ABOVE))
   local options = {}
-  for _, f in ipairs(PRICE_FILTERS) do options[#options + 1] = { key = f[1], label = f[2], count = counts[f[1]] } end
+  for _, f in ipairs(PRICE_FILTERS) do
+    if f[1] ~= "hidden" or counts.hidden > 0 or filter == "hidden" then
+      options[#options + 1] = { key = f[1], label = f[2], count = counts[f[1]] }
+    end
+  end
   rows[#rows + 1] = { type = "filter", key = "prices", value = filter, options = options,
     onPick = function(k) state.priceFilter = k end }
   if filter == "crafts" then return madeRows(page, rows, made) end
-  if filter == "bought" then return boughtRows(page, rows, view) end
-  if filter == "sold" then return soldRows(page, rows, view) end
+  if filter == "bought" then return boughtRows(page, rows) end
+  if filter == "sold" then return soldRows(page, rows) end
   rows[#rows + 1] = { type = "sorthead", sort = P.PriceSort(), onSort = P.SetPriceSort,
     labels = { name = "ITEM", detail = "CHANGE", c1 = "7-DAY AVG", c2 = "30-DAY AVG", c3 = "MIN", c4 = "MAX", num = "NOW" },
     keys = { name = "name", detail = "change", c1 = "avg7", c2 = "avg30", c3 = "min", c4 = "max", num = "now" } }
@@ -1658,11 +1696,19 @@ local function pricesPage(_, state)
     return a.id < b.id
   end)
 
+  if filter == "missing" then
+    note(rows, lastFull and ("On the AH in the last %d days, not in the full scan of %s: nobody sells them now. Worth farming.")
+      :format(MISSING_DAYS, date("%d %b %H:%M", lastFull)) or "Needs a full scan: do one in Auctionator, then look here.")
+  elseif filter == "below" or filter == "above" then
+    note(rows, ("Left out: grey items, items priced on fewer than %d of the last 7 days%s. Hide any other item from its AH price panel.")
+      :format(MOVE_DAYS, filter == "above" and (", and items with fewer than " .. MOVE_QTY .. " up for sale") or ""))
+  elseif filter == "hidden" then
+    note(rows, "Left out of the other lists. Open an item and press Show in Prices on its AH price panel to bring it back.")
+  end
   if #list == 0 then
     note(rows, (filter == "planner" and "Nothing in the Planner has an AH price yet.")
       or (filter == "alerts" and "No alerts. Set one on an item's AH price panel.") or "None.")
   end
-  local now = time()
   for _, e in ipairs(list) do
     local sum = e.sum
     if not sum.text then   -- formatted once per read of the summaries
@@ -1862,8 +1908,7 @@ local function craftersPage()
   local rows = page.rows
   local reach = CR.Reach()
   page.subtitle = "TOF players who craft for others · "
-    .. ((#reach == 0 and "network off") or (#reach == 2 and "your guild and the crafter channel")
-      or (reach[1] == "guild" and "your guild" or "the crafter channel"))
+    .. ((#reach == 0 and (CR.Network() == "off" and "network off" or "not in a guild")) or "your guild")
 
   section(rows, "You as a crafter", nil, "this character")
   choice(rows, "List me as a crafter", CR.Listed() and "on" or "off", { { "on", "On" }, { "off", "Off" } },
@@ -1884,9 +1929,8 @@ local function craftersPage()
     .. "fee, note and when its cooldown is ready. Requests for your recipes come to the bell.")
 
   section(rows, "Network")
-  choice(rows, "Ask and answer through", CR.Network(), { { "guild", "Guild" }, { "all", "Everyone" }, { "off", "Off" } },
+  choice(rows, "Ask and answer through", CR.Network(), { { "guild", "Guild" }, { "off", "Off" } },
     function(v) CR.SetNetwork(v) end)
-  note(rows, "Everyone: TOF also joins a hidden chat channel, TOFCrafters, to reach players outside your guild.")
   choice(rows, "Trade helper", CR.TradeHelpOn() and "on" or "off", { { "on", "Shown" }, { "off", "Off" } },
     function(v) CR.SetTradeHelpOn(v == "on") end)
   note(rows, "Beside the trade window: what of your plan to hand a crafter, ticked off as it goes in.")
@@ -1939,28 +1983,46 @@ end
 ---------------------------------------------------------------------------------------------------------------------
 -- Coming soon (Core/Soon.lua): in the game files, not seen in the game yet; and your finds to share (Core/Finds.lua)
 ---------------------------------------------------------------------------------------------------------------------
-local SOON_GROUPS = {   -- item class -> section; the rest is Other
-  { cls = 2, label = "Weapons" }, { cls = 4, label = "Armor" }, { cls = 9, label = "Recipes" },
-  { cls = 12, label = "Quest items" },
+local SOON_GROUPS = {   -- item class -> filter; the rest is Other
+  { key = "weapons", cls = 2, label = "Weapons" }, { key = "armor", cls = 4, label = "Armor" },
+  { key = "recipes", cls = 9, label = "Recipes" }, { key = "quest", cls = 12, label = "Quest items" },
 }
 local function soonGroup(cls)
-  for i, g in ipairs(SOON_GROUPS) do if g.cls == cls then return i end end
-  return #SOON_GROUPS + 1
+  for _, g in ipairs(SOON_GROUPS) do if g.cls == cls then return g.key end end
+  return "other"
 end
-local function soonEntry(id, info, detailExtra)
-  local name = R.ItemName(id) or info.name or ("Item #" .. id)
-  local bits = {}
-  local _, itemType, subType, equipLoc = U.GetItemInfoInstant(id)
-  if subType and subType ~= itemType then bits[#bits + 1] = subType elseif itemType then bits[#bits + 1] = itemType end
-  if equipLoc and equipLoc ~= "" and _G[equipLoc] then bits[#bits + 1] = _G[equipLoc] end
-  if info.ilvl and info.ilvl > 1 then bits[#bits + 1] = "ilvl " .. info.ilvl end
-  if info.req and info.req > 1 then bits[#bits + 1] = "req " .. info.req end
-  if detailExtra then bits[#bits + 1] = detailExtra end
-  return { type = "entry", kind = "item", id = id, name = name, detail = table.concat(bits, " · "),
-    tag = info.new and "New" or nil }
+-- the filter chips: what isn't out yet by kind, then the placeholders, then what has been seen since the data
+P.SOON_FILTERS = { { "all", "All" }, { "weapons", "Weapons" }, { "armor", "Armor" }, { "recipes", "Recipes" },
+  { "quest", "Quest items" }, { "other", "Other" }, { "unfinished", "Unfinished" }, { "out", "Out now" } }
+
+-- the table's order: item level, highest first, until a column is clicked
+function P.SoonSort()
+  ns.db.soonSort = ns.db.soonSort or { key = "ilvl", desc = true }
+  return ns.db.soonSort
+end
+function P.SetSoonSort(key)
+  local s = P.SoonSort()
+  if s.key == key then s.desc = not s.desc else s.key, s.desc = key, false end
 end
 
-P.SOON_FILTERS = { { "all", "All" }, { "mine", "For your class" }, { "new", "New this patch" } }
+-- one item of the files (or revealed): what the table shows and sorts by
+local function soonItem(id, info)
+  local _, itemType, subType, equipLoc, _, classID = U.GetItemInfoInstant(id)
+  local ilvl, req = info.ilvl, info.req
+  if not ilvl then
+    local _, _, _, l, r = U.GetItemInfo(id)
+    ilvl, req = U.Plain(l), U.Plain(r)
+  end
+  local bits = {}
+  if subType and subType ~= itemType then bits[#bits + 1] = subType elseif itemType then bits[#bits + 1] = itemType end
+  if equipLoc and equipLoc ~= "" and _G[equipLoc] then bits[#bits + 1] = _G[equipLoc] end
+  local cls = info.cls
+  if (not cls or cls < 0) and type(classID) == "number" then cls = classID end
+  return { id = id, info = info, name = R.ItemName(id) or info.name or ("Item #" .. id), type = table.concat(bits, " · "),
+    ilvl = (type(ilvl) == "number" and ilvl > 1) and ilvl or 0, req = (type(req) == "number" and req > 1) and req or 0,
+    group = soonGroup(cls), mine = ns.Soon.ForMe(info.classes),
+    unfinished = info.kind == "files" and (info.ilvl or 0) <= 1 and (info.q or 0) == 0 }
+end
 
 local function soonPage(_, state)
   state = state or {}
@@ -1973,95 +2035,44 @@ local function soonPage(_, state)
     note(rows, "The Coming soon data isn't installed.", "warn")
     return page
   end
-  page.subtitle = "In the game files, not seen in the game yet · build " .. tostring(d.build)
-  local filter = state and state.soonFilter or "all"
+  page.subtitle = "In the game files, not seen in the game yet · game files of build " .. tostring(d.build)
+  local filter = state.soonFilter or "all"
+  local classes = ns.db.soonClasses or "all"
 
-  local out, groups, unfinished, counts = {}, {}, {}, { all = 0, mine = 0, new = 0 }
-  local function add(id, info)
-    local how = SN.Seen(id)
-    if how then out[#out + 1] = { id = id, info = info, how = how } return end
-    counts.all = counts.all + 1
-    local mine = SN.ForMe(info.classes)
-    if mine then counts.mine = counts.mine + 1 end
-    if info.new then counts.new = counts.new + 1 end
-    if (filter == "mine" and not mine) or (filter == "new" and not info.new) then return end
-    if info.kind == "files" and (info.ilvl or 0) <= 1 and (info.q or 0) == 0 then
-      unfinished[#unfinished + 1] = { id = id, info = info }
-    else
-      local g = soonGroup(info.cls)
-      groups[g] = groups[g] or {}
-      table.insert(groups[g], { id = id, info = info })
-    end
+  -- every item, sorted into the filters
+  local list, counts = {}, {}
+  for _, f in ipairs(P.SOON_FILTERS) do counts[f[1]] = 0 end
+  local function add(e)
+    if classes == "mine" and not e.mine then return end
+    local key
+    if e.how then key = "out" elseif e.unfinished then key = "unfinished" else key = e.group end
+    counts[key] = counts[key] + 1
+    if key ~= "out" and key ~= "unfinished" then counts.all = counts.all + 1 end
+    if filter == key or (filter == "all" and key ~= "out" and key ~= "unfinished") then list[#list + 1] = e end
   end
-  for id in pairs(d.items) do add(id, SN.Info(id)) end
-  for id in pairs(d.server) do add(id, SN.Info(id)) end
-  local function byLevel(a, b)
-    local la, lb = a.info.ilvl or 0, b.info.ilvl or 0
-    if la ~= lb then return la > lb end
-    return (a.info.name or "") < (b.info.name or "")
-  end
-
-  local opts = {}
-  for _, f in ipairs(P.SOON_FILTERS) do
-    if f[1] ~= "new" or counts.new > 0 or filter == "new" then
-      opts[#opts + 1] = { key = f[1], label = f[2], count = counts[f[1]] }
-    end
-  end
-  rows[#rows + 1] = { type = "filter", key = "soon", value = filter, options = opts,
-    onPick = function(k) state.soonFilter = k end }
-
-  -- revealed here: locked until the server sent them
-  local news = SN.News()
-  if #news > 0 then
-    section(rows, "Revealed", #news, "the server sent these lately")
-    for _, n in ipairs(news) do
-      rows[#rows + 1] = soonEntry(n.id, { name = n.name }, "revealed " .. (ns.Inventory.Ago(n.at) or "now"))
-    end
-  end
-  if #out > 0 then
-    table.sort(out, byLevel)
-    section(rows, "Out now", #out, "seen in the game since this data")
-    for _, o in ipairs(out) do
-      local text = SN.SEEN_TEXT[o.how]
-      local find = o.how == "found" and F.Item(o.id)
-      if find and SN.HOW_TEXT[find.how] then text = SN.HOW_TEXT[find.how] end
-      local shared = o.how == "shared" and d.seen[o.id]
-      if shared and SN.HOW_TEXT[shared[1]] then
-        text = ("%s · %d TOF player%s"):format(SN.HOW_TEXT[shared[1]], shared[2], shared[2] == 1 and "" or "s")
+  local revealed = SN.Revealed()
+  local function consider(id, info)
+    local e = soonItem(id, info)
+    local how, find = SN.Seen(id)
+    if how then
+      e.how = SN.SEEN_TEXT[how]
+      if how == "found" and find and SN.HOW_TEXT[find.how] then e.how = SN.HOW_TEXT[find.how] end
+      if how == "shared" and find and SN.HOW_TEXT[find[1]] then
+        e.how = ("%s · %d TOF player%s"):format(SN.HOW_TEXT[find[1]], find[2], find[2] == 1 and "" or "s")
       end
-      rows[#rows + 1] = soonEntry(o.id, o.info, text)
     end
+    e.status = e.how or (revealed[id] and "Revealed") or (info.new and "New") or ""
+    add(e)
   end
-  for g = 1, #SOON_GROUPS + 1 do
-    local list = groups[g]
-    if list then
-      table.sort(list, byLevel)
-      section(rows, SOON_GROUPS[g] and SOON_GROUPS[g].label or "Other", #list)
-      for _, e in ipairs(list) do rows[#rows + 1] = soonEntry(e.id, e.info, e.info.kind == "server" and "sent by the server" or nil) end
-    end
-  end
-  if #unfinished > 0 then
-    table.sort(unfinished, byLevel)
-    section(rows, "Unfinished", #unfinished, "no stats yet")
-    for _, e in ipairs(unfinished) do rows[#rows + 1] = soonEntry(e.id, e.info) end
-  end
-  if counts.all == 0 then note(rows, "Nothing left: everything in the files has been seen.") end
-
-  -- locked: asked about once a day
-  local locked = #d.locked
-  for id in pairs(SN.Revealed()) do if SN.Info(id) and SN.Info(id).kind == "locked" then locked = locked - 1 end end
-  if locked > 0 then
-    section(rows, "Locked", locked, "details encrypted or held back")
-    local asking, left = SN.Asking()
-    rows[#rows + 1] = { type = "entry", kind = "info", id = 0, name = asking and "Asking the server" or "Ask the server now",
-      icon = ns.ICONS.search,
-      detail = dim(asking and (left .. " left") or "TOF asks once a day; the bell says when one is revealed"),
-      onClick = function() SN.StartAsking(true) end }
+  for id in pairs(d.items) do consider(id, SN.Info(id)) end
+  for id in pairs(d.server) do consider(id, SN.Info(id)) end
+  local locked = 0
+  for _, id in ipairs(d.locked) do
+    if revealed[id] then consider(id, SN.Info(id)) else locked = locked + 1 end
   end
 
-  -- your finds: one line to paste in a GitHub issue
+  -- your finds, and the locked items: above the table, so they are never at the end of a long list
   local n = F.Counts()
-  section(rows, "Share your finds", n.total, "makes TOF's data better for everyone")
   local bits = {}
   local function count(v, one, many) if v > 0 then bits[#bits + 1] = v .. " " .. (v == 1 and one or many) end end
   count(n.items, "item", "items")
@@ -2070,13 +2081,60 @@ local function soonPage(_, state)
   count(n.recipes, "recipe", "recipes")
   count(n.revealed, "revealed", "revealed")
   local copied = F.Copied()
-  rows[#rows + 1] = { type = "entry", kind = "info", id = 0, name = "Copy your finds", icon = ns.ICONS.links,
+  rows[#rows + 1] = { type = "entry", kind = "info", id = 0, name = "Share your finds", icon = ns.ICONS.links,
     detail = dim((#bits > 0 and table.concat(bits, ", ") or "nothing yet")
-      .. (copied and (" · copied " .. (ns.Inventory.Ago(copied) or "now")) or "")),
+      .. (copied and (" · copied " .. (ns.Inventory.Ago(copied) or "now")) or "") .. " · click to copy the line and the form's link"),
     onClick = function()
       ns.Welcome.ShowLink({ { "Your finds", F.Export() }, { "Paste it at", F.FORM } }, "Share your finds")
     end }
-  note(rows, "Copy the line, open the link in a browser, paste it in the form. No character names in it.")
+  if locked > 0 then
+    local asking, left = SN.Asking()
+    rows[#rows + 1] = { type = "entry", kind = "info", id = 0, name = locked .. " locked",
+      icon = ns.ICONS.search,
+      detail = dim(asking and ("asking the server · " .. left .. " left")
+        or "details encrypted or held back · TOF asks the server once a day · click to ask now"),
+      onClick = function() SN.StartAsking(true) end }
+  end
+  rows[#rows + 1] = { type = "spacer" }
+
+  local opts = {}
+  for _, f in ipairs(P.SOON_FILTERS) do
+    if counts[f[1]] > 0 or f[1] == "all" or f[1] == filter then
+      opts[#opts + 1] = { key = f[1], label = f[2], count = counts[f[1]] }
+    end
+  end
+  rows[#rows + 1] = { type = "filter", key = "soon", value = filter, options = opts,
+    onPick = function(k) state.soonFilter = k end }
+  rows[#rows + 1] = { type = "filter", key = "setting", label = "Classes", value = classes,
+    options = { { key = "all", label = "All classes" }, { key = "mine", label = "Yours" } },
+    onPick = function(k) ns.db.soonClasses = (k == "mine") and "mine" or nil end }
+
+  if #list == 0 then
+    note(rows, filter == "out" and "Nothing seen yet. What you loot, see linked or on the AH moves here."
+      or "None.")
+    return page
+  end
+  rows[#rows + 1] = { type = "sorthead", sort = P.SoonSort(), onSort = P.SetSoonSort,
+    labels = { name = "ITEM", detail = "TYPE", c1 = "ILVL", c2 = "REQ", c5 = filter == "out" and "SEEN" or nil },
+    keys = { name = "name", detail = "type", c1 = "ilvl", c2 = "req" } }
+  local s = P.SoonSort()
+  local function value(e)
+    if s.key == "ilvl" then return e.ilvl end
+    if s.key == "req" then return e.req end
+    if s.key == "type" then return e.type end
+    return e.name
+  end
+  table.sort(list, function(a, b)
+    local x, y = value(a), value(b)
+    if x ~= y then if s.desc then return x > y end return x < y end
+    if a.name ~= b.name then return a.name < b.name end
+    return a.id < b.id
+  end)
+  for _, e in ipairs(list) do
+    rows[#rows + 1] = { type = "entry", kind = "item", id = e.id, name = e.name, liveName = R.ItemName(e.id) == nil,
+      detail = e.type, c1 = e.ilvl > 0 and tostring(e.ilvl) or dim("—"), c2 = e.req > 0 and tostring(e.req) or dim("—"),
+      c5 = (filter == "out" and e.how) or nil, tag = (e.status == "New" or e.status == "Revealed") and e.status or nil }
+  end
   return page
 end
 

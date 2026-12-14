@@ -209,7 +209,7 @@ def main():
                    summary(*got) + " Thank you! It goes into the next data update.")
         if args.comment and args.comment not in seen_issues:
             gh("issue", "comment", str(args.comment), "-R", REPO, "--body",
-               "No TOF line found. Copy it from TOF (/db soon, Share your finds, Copy your finds) and paste the "
+               "No TOF line found. Copy it from TOF (/db soon, then Share your finds) and paste the "
                "whole line into this issue.")
 
     total = add_up(people)

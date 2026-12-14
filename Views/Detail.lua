@@ -724,6 +724,19 @@ function V.Create(parent)
 
   local icon = K.IconBox(head, 46)
   icon:SetPoint("LEFT", back, "RIGHT", 12, 0)
+  -- an item page's big icon shows the item's tooltip, as its rows do
+  icon:EnableMouse(true)
+  icon:SetScript("OnEnter", function(self)
+    local id = self.itemID   -- set by paintHeader
+    if not id then return end
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetItemByID(id)
+    if not ns.ItemTooltip.Enabled() then
+      ns.Inventory.AddTooltipLines(id, function(text, r, g, b) GameTooltip:AddLine(text, r, g, b) end)
+    end
+    GameTooltip:Show()
+  end)
+  icon:SetScript("OnLeave", function(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
 
   local addGoal = K.Button(head, "Add to Planner", "primary")
   addGoal:SetPoint("RIGHT", -20, 0)
@@ -843,6 +856,7 @@ function V.Create(parent)
     empty:Hide()
     title:SetText(U.Color(page.titleHex or "e6e8ec", page.title))
     subtitle:SetText(page.subtitle or "")
+    icon.itemID = (page.kind == "item" and not page.iconTexture) and page.id or nil
     if page.iconTexture then
       icon:SetTexture(page.iconTexture)
     elseif page.kind == "item" then
