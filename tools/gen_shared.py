@@ -7,6 +7,7 @@ shows as numbers.
   bosses   per encounter: name, instance, kills, players, and how often each item dropped (the Raid loot view)
   drops    per NPC: kills and how many corpses had each item (item pages: "TOF players")
   writs    per Craftsman's Writ quest: how many of each item it asks for (the Writs tab)
+  rewards  per quest: the items it rewards that TOF's database doesn't list (item and quest pages)
 
 Not shipped with the addon. Standard library only.
 """
@@ -46,6 +47,7 @@ def main():
     w("-- bosses[encounter] = { name, instance, kills, players, { [item] = times dropped } }\n")
     w("-- drops[npc] = { kills, players, { [item] = corpses that had it } }\n")
     w("-- writs[quest] = { [item] = how many the writ asks for }\n")
+    w("-- rewards[quest] = { items it rewards that TOF's database doesn't list }\n")
     w("local _, ns = ...\n\n")
     w("function ns.LoadSharedData() return {\n")
     w(f"  players = {int(finds.get('people', 0))},\n")
@@ -62,11 +64,15 @@ def main():
     writs = finds.get("writs", {})
     for qid in sorted(writs, key=int):
         w(f"    [{int(qid)}] = {{{items_text(writs[qid]['items'])}}},\n")
+    w("  },\n  rewards = {\n")
+    rewards = finds.get("rewards", {})
+    for qid in sorted(rewards, key=int):
+        w(f"    [{int(qid)}] = {{{', '.join(str(int(i)) for i in sorted(rewards[qid]['items']))}}},\n")
     w("  },\n} end\n")
     with open(args.out, "w", encoding="utf-8", newline="\n") as f:
         f.write(out.getvalue())
     print(f"wrote {os.path.normpath(args.out)}: {len(bosses)} bosses, {len(drops)} NPCs' drops, "
-          f"{len(finds.get('writs', {}))} writs", file=sys.stderr)
+          f"{len(finds.get('writs', {}))} writs, {len(finds.get('rewards', {}))} quests' rewards", file=sys.stderr)
 
 
 if __name__ == "__main__":

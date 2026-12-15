@@ -48,6 +48,7 @@ Core\Pins.lua
 Core\Soon.lua
 Core\Looted.lua
 Core\Writs.lua
+Core\Rewards.lua
 Core\Finds.lua
 Core\API.lua
 

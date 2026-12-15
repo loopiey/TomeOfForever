@@ -2,6 +2,7 @@
 -- bosses[encounter] = { name, instance, kills, players, { [item] = times dropped } }
 -- drops[npc] = { kills, players, { [item] = corpses that had it } }
 -- writs[quest] = { [item] = how many the writ asks for }
+-- rewards[quest] = { items it rewards that TOF's database doesn't list }
 local _, ns = ...
 
 function ns.LoadSharedData() return {
@@ -11,5 +12,7 @@ function ns.LoadSharedData() return {
   drops = {
   },
   writs = {
+  },
+  rewards = {
   },
 } end

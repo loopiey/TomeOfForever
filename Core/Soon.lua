@@ -82,15 +82,14 @@ local function hasSource(id)
   if v ~= nil then return v end
   v = false
   local info = ns.Data.Item(id)
-  if info.known then
-    for _, k in ipairs({ "npcDrops", "objectDrops", "itemDrops", "questRewards", "vendors" }) do
-      local t = info[k]
-      if type(t) == "table" and next(t) then v = true break end
-    end
+  for _, k in ipairs({ "npcDrops", "objectDrops", "itemDrops", "questRewards", "vendors" }) do
+    local t = info[k]
+    if type(t) == "table" and next(t) then v = true break end
   end
   if ns.Data.ready then sourceKnown[id] = v end
   return v
 end
+ns.Listen("REWARDS_CHANGED", function() sourceKnown = {} end)
 SN.HasSource = hasSource   -- the database knows a drop, vendor or quest for it
 
 -- How it was seen in the game, or nil: "shared" (TOF players' finds, in the data), "found" (yours: loot, chat, a

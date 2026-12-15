@@ -1023,7 +1023,7 @@ local function questPage(id)
   end
 
   if I.reverseReady then
-    addSection(rows, "Rewards", I.reverse.questRewards[id], itemEntry, "Reward")
+    addSection(rows, "Rewards", ns.Rewards.WithExtra(I.reverse.questRewards[id], id), itemEntry, "Reward")
   else
     page.pending = true
     section(rows, "Rewards")

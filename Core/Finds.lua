@@ -179,6 +179,8 @@ end
 --   s,<item>,<copper each>,<npc>           a vendor sells it
 --   r,<item>,<name>                         revealed
 --   c,<recipe>,<item>:<n>/...[,<made>:<n>]  the profession window's reagents
+--   w,<quest>,<item>:<n>/...               what a Craftsman's Writ asks for
+--   q,<quest>,<item>/...                    quest rewards the database doesn't list (Core/Rewards.lua)
 ---------------------------------------------------------------------------------------------------------------------
 -- no spaces either: the line must stay one word, whatever the form or the browser does to it
 local function esc(s) return (tostring(s or ""):gsub("[;,%%/:%s]", function(c) return ("%%%02X"):format(c:byte()) end)) end
@@ -199,7 +201,7 @@ end
 -- what there is to share, by kind
 function F.Counts()
   local s = ns.db and ns.db.finds or {}
-  local n = { items = 0, bosses = 0, vendors = 0, revealed = 0, recipes = 0, drops = 0, writs = 0 }
+  local n = { items = 0, bosses = 0, vendors = 0, revealed = 0, recipes = 0, drops = 0, writs = 0, rewards = 0 }
   for _ in pairs(s.items or {}) do n.items = n.items + 1 end
   for _ in pairs(s.bosses or {}) do n.bosses = n.bosses + 1 end
   for _ in pairs(ns.db and ns.db.vendorSeen or {}) do n.vendors = n.vendors + 1 end
@@ -209,7 +211,8 @@ function F.Counts()
     if (r.k or 0) >= ns.Looted.SHARE_KILLS and next(r.i or {}) then n.drops = n.drops + 1 end
   end
   for _ in pairs(ns.db and ns.db.writCounts or {}) do n.writs = n.writs + 1 end
-  n.total = n.items + n.bosses + n.vendors + n.revealed + n.recipes + n.drops + n.writs
+  for _ in pairs(ns.db and ns.db.questRewards or {}) do n.rewards = n.rewards + 1 end
+  n.total = n.items + n.bosses + n.vendors + n.revealed + n.recipes + n.drops + n.writs + n.rewards
   return n
 end
 
@@ -249,6 +252,11 @@ function F.Export()
   local wc = ns.db.writCounts or {}
   for _, q in ipairs(sortedKeys(wc)) do
     if next(wc[q]) then out[#out + 1] = ("w,%d,%s"):format(q, pairsText(wc[q])) end
+  end
+  local qr = ns.db.questRewards or {}
+  for _, q in ipairs(sortedKeys(qr)) do
+    local items = sortedKeys(qr[q])
+    if #items > 0 then out[#out + 1] = ("q,%d,%s"):format(q, table.concat(items, "/")) end
   end
   local rv = ns.db.revealed or {}
   for _, id in ipairs(sortedKeys(rv)) do out[#out + 1] = "r," .. id .. "," .. esc(rv[id].name) end

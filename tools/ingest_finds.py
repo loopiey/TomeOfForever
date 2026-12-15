@@ -14,6 +14,7 @@ The line (Core/Finds.lua F.Export): "TOF1;b=<build>;v=<version>;" then records s
   s,<item>,<copper each>,<n<npc>>               r,<item>,<name>          c,<recipe>,<item>:<n>/...[,<item>:<n>]
   d,<npc>,<kills>,<item>:<count>/...            (the player's own kills of that NPC and what the corpses had)
   w,<quest>,<item>:<count>/...                  (what a Craftsman's Writ asks for, read from the quest log)
+  q,<quest>,<item>/...                          (quest rewards the database lacks, read from the quest window)
 """
 import argparse
 import json
@@ -91,6 +92,8 @@ def parse(text):
                 rec["revealed"][str(num(f[1]))] = unquote(f[2])[:120]
             elif f[0] == "w":
                 rec["writs"][str(num(f[1]))] = counts(f[2])
+            elif f[0] == "q":
+                rec["rewards"][str(num(f[1]))] = sorted({num(x) for x in f[2].split("/") if x})
             elif f[0] == "c":
                 rec["recipes"][str(num(f[1]))] = {"reagents": counts(f[2]),
                                                   "out": counts(f[3]) if len(f) > 3 else {}, "build": head["build"]}
@@ -124,6 +127,8 @@ def merge_person(acc, rec):
             a["items"][k] = max(a["items"].get(k, 0), v)
     acc["vendors"].update(rec["vendors"])
     acc["writs"].update(rec["writs"])
+    for qid, items in rec["rewards"].items():
+        acc["rewards"][qid] = sorted(set(acc["rewards"].get(qid, [])) | set(items))
     acc["revealed"].update(rec["revealed"])
     for rid, e in rec["recipes"].items():
         if rid not in acc["recipes"] or e["build"] >= acc["recipes"][rid]["build"]:
@@ -131,7 +136,8 @@ def merge_person(acc, rec):
 
 
 def empty():
-    return {"items": {}, "bosses": {}, "vendors": {}, "revealed": {}, "recipes": {}, "drops": {}, "writs": {}}
+    return {"items": {}, "bosses": {}, "vendors": {}, "revealed": {}, "recipes": {}, "drops": {}, "writs": {},
+            "rewards": {}}
 
 
 def add_up(people):
@@ -174,6 +180,10 @@ def add_up(people):
             a = out["writs"].setdefault(qid, {})
             v = a.setdefault(key, {"items": e, "people": 0})
             v["people"] += 1
+        for qid, items in rec["rewards"].items():
+            a = out["rewards"].setdefault(qid, {"items": [], "people": 0})
+            a["people"] += 1
+            a["items"] = sorted(set(a["items"]) | set(items))
         for rid, e in rec["recipes"].items():
             key = json.dumps([e["reagents"], e["out"]], sort_keys=True)
             a = out["recipes"].setdefault(rid, {})
@@ -206,7 +216,8 @@ def issues():
 
 
 def summary(head, rec):
-    bits = [f"{len(rec[k])} {k}" for k in ("items", "bosses", "vendors", "revealed", "recipes", "drops", "writs") if rec[k]]
+    bits = [f"{len(rec[k])} {k}" for k in ("items", "bosses", "vendors", "revealed", "recipes", "drops", "writs",
+                                           "rewards") if rec[k]]
     text = "Read: " + (", ".join(bits) or "nothing") + f" (game build {head['build']}, TOF {head['version']})."
     if head["bad"]:
         text += f" {head['bad']} part(s) couldn't be read and were skipped."
@@ -249,7 +260,7 @@ def main():
         f.write("\n")
     print(f"wrote {os.path.normpath(args.out)}: {total['people']} people, {len(total['items'])} items, "
           f"{len(total['bosses'])} bosses, {len(total['vendors'])} vendors, {len(total['drops'])} NPCs' drops, "
-          f"{len(total['writs'])} writs", file=sys.stderr)
+          f"{len(total['writs'])} writs, {len(total['rewards'])} quests' rewards", file=sys.stderr)
 
 
 if __name__ == "__main__":

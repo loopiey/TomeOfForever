@@ -317,6 +317,14 @@ function D.Item(id)
     info.teachesSpell, info.itemLevel, info.requiredLevel, info.class, info.subClass = v[8], v[9], v[10], v[11], v[12]
     info.known = true
   end
+  -- quest rewards the database lacks (Core/Rewards.lua)
+  local extra = ns.Rewards and ns.Rewards.QuestsFor(id)
+  if extra then
+    local list, seen = {}, {}
+    for _, q in ipairs(info.questRewards or {}) do list[#list + 1] = q; seen[q] = true end
+    for _, q in ipairs(extra) do if not seen[q] then list[#list + 1] = q end end
+    info.questRewards = list
+  end
   return info
 end
 
