@@ -33,7 +33,7 @@ import sys
 import urllib.request
 from collections import defaultdict
 
-BUILD = "1.60.1.71346"
+BUILD = "1.60.1.71427"
 EG_RAW = "https://raw.githubusercontent.com/JIVESCORP/eg-link-output-wowf/main/data/{path}"
 URL = "https://wago.tools/db2/{table}/csv?build={build}"
 DB_TOC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "QuestieDB", "QuestieDB_Forever.toc")
