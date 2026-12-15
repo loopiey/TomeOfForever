@@ -122,7 +122,8 @@ for _, ev in ipairs({ "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_GUILD", "CHAT_M
   on(ev, chat)
 end
 
--- bosses: a kill, then the loot it gave
+-- bosses: a kill, then the loot it gave. Where the client has ENCOUNTER_LOOT_RECEIVED it says; Forever's doesn't
+-- fire it, so the boss's corpse is read when looted (Core/Looted.lua F.BossLoot)
 local fight   -- { id, name, zone } of the encounter on now
 local function instanceName()
   local name = GetInstanceInfo and GetInstanceInfo()
@@ -131,9 +132,13 @@ end
 on("ENCOUNTER_START", function(id, name)
   if U.Readable(id) and U.Readable(name) then fight = { id = id, name = name, zone = instanceName() } end
 end)
+local lastKill   -- { id, name, at }: the boss killed last (its corpse is looted after: Core/Looted.lua)
+function F.Fight() return fight end
+function F.LastKill() return lastKill end
 on("ENCOUNTER_END", function(id, name, _, _, success)
   if not ns.db or not U.Readable(id) or not U.Readable(success) then return end
   if success == 1 or success == true then
+    lastKill = { id = id, name = U.Readable(name) and name or nil, at = time() }
     local b = store().bosses
     local e = b[id] or { items = {} }
     b[id] = e
@@ -149,10 +154,22 @@ on("ENCOUNTER_LOOT_RECEIVED", function(id, itemID)
   local b = store().bosses
   local e = b[id] or { items = {}, name = fight and fight.id == id and fight.name or nil }
   e.zone = e.zone or (fight and fight.id == id and fight.zone) or instanceName()
+  e.event = true   -- this client says what bosses give: corpse reading (Core/Looted.lua) leaves this boss alone
   b[id] = e
   e.items[itemID] = (e.items[itemID] or 0) + 1
   F.Note(itemID, "loot")
 end)
+
+-- a boss corpse's loot window, read once per corpse: { [item] = count }
+function F.BossLoot(encounter, items)
+  if not ns.db then return end
+  local b = store().bosses
+  local e = b[encounter] or { items = {} }
+  b[encounter] = e
+  if e.event then return end
+  for id, n in pairs(items) do e.items[id] = (e.items[id] or 0) + n end
+  ns.Fire("SOON_CHANGED")
+end
 
 ---------------------------------------------------------------------------------------------------------------------
 -- The line to share: "TOF1;b=<build>;v=<version>;" then records, ";" between them, "," between fields:

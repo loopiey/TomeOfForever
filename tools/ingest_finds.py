@@ -84,7 +84,8 @@ def parse(text):
                 rec["drops"][str(num(f[1]))] = {"kills": num(f[2], 1, 1000000), "items": counts(f[3])}
             elif f[0] == "s":
                 npc = f[3] if len(f) > 3 and re.fullmatch(r"n\d{1,8}", f[3]) else None
-                rec["vendors"][str(num(f[1]))] = {"price": num(f[2], 1, 10**9), "npc": npc}
+                # 0: under a copper each (arrows, sold by the hundred); the vendor still sells it
+                rec["vendors"][str(num(f[1]))] = {"price": num(f[2], 0, 10**9), "npc": npc}
             elif f[0] == "r":
                 rec["revealed"][str(num(f[1]))] = unquote(f[2])[:120]
             elif f[0] == "c":

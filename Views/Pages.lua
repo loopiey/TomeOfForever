@@ -165,6 +165,18 @@ function P.ItemEntry(id, tag, num)
   return { type = "entry", kind = "item", id = id, name = name, detail = detail, tag = tag, num = num }
 end
 local itemEntry = P.ItemEntry
+-- a drop count from kills: "3 of 40 · 7.5%"; under ns.Looted.RATE_KILLS kills no percent ("1 of 1 kill"): too few
+local function killRate(n, kills)
+  local plural = kills == 1 and "" or "s"
+  if n > kills then   -- more than one a kill (two of a token): no percent either
+    local text = ("%d from %d kill%s"):format(n, kills, plural)
+    return kills < ns.Looted.RATE_KILLS and U.Color(ns.Theme.C.dim.hex, text) or text
+  end
+  if kills < ns.Looted.RATE_KILLS then
+    return U.Color(ns.Theme.C.dim.hex, ("%d of %d kill%s"):format(n, kills, plural))
+  end
+  return ("%d of %d · %s"):format(n, kills, pct(n / kills * 100))
+end
 -- the same for items TOF's data has no name for (Forever's new raid loot): the client's name once it has loaded
 local function anyItemEntry(id, tag, num)
   return P.ItemEntry(id, tag, num)
@@ -708,7 +720,7 @@ local function itemPage(id, state)
   -- drop rates from play: your own kills (Core/Looted.lua), then what TOF players shared, then bosses
   local LT = ns.Looted
   local function rateEntry(npc, n, kills, tag)
-    local num = ("%d of %d · %s"):format(n, kills, pct(n / kills * 100))
+    local num = killRate(n, kills)
     local e = D.Npc(npc) and npcEntry(npc, tag, num)
     return e or { type = "entry", kind = "info", id = 0, name = "NPC #" .. npc, detail = dim("not in TOF's database yet"),
       tag = tag, num = num }
@@ -732,7 +744,7 @@ local function itemPage(id, state)
       local b = r.boss
       rows[#rows + 1] = { type = "entry", kind = "info", id = 0, icon = ns.ICONS.dungeon,
         name = b.name or ("Encounter #" .. b.id), detail = b.zone and dim(b.zone) or nil, tag = "Boss",
-        num = ("%d of %d · %s"):format(r.n, b.kills, pct(r.n / b.kills * 100)),
+        num = killRate(r.n, b.kills),
         onClick = function() ns.UI.ShowRaidLoot() end }
     end
     found = found + #bosses
@@ -916,7 +928,7 @@ local function npcPage(id)
     table.sort(list, function(a, b) if a.n ~= b.n then return a.n > b.n end return a.it < b.it end)
     section(rows, title, #list, hint)
     for _, x in ipairs(list) do
-      rows[#rows + 1] = anyItemEntry(x.it, nil, ("%d of %d · %s"):format(x.n, kills, pct(x.n / kills * 100)))
+      rows[#rows + 1] = anyItemEntry(x.it, nil, killRate(x.n, kills))
     end
   end
   local mine = ns.Looted.Npc(id)
@@ -2411,8 +2423,14 @@ local function patchRows(page, rows, d)
 end
 
 -- Raid loot: every boss TOF knows loot of, from your kills and TOF players' shared finds, by instance
-local function raidRows(page, rows, bosses)
+local function raidRows(page, rows, all)
   page.subtitle = "What bosses dropped: your kills, and what TOF players shared"
+  local bosses, empty = {}, 0
+  for _, b in ipairs(all) do if next(b.items) then bosses[#bosses + 1] = b else empty = empty + 1 end end
+  if empty > 0 then
+    note(rows, ("%d boss%s killed with no loot read yet: loot the boss's corpse after the kill and TOF reads it.")
+      :format(empty, empty == 1 and "" or "es"))
+  end
   if #bosses == 0 then
     note(rows, "No boss loot yet. Kill a raid or dungeon boss and TOF keeps what it gave; Share your finds adds yours to everyone's.")
     return page
@@ -2427,9 +2445,8 @@ local function raidRows(page, rows, bosses)
     for it, n in pairs(b.items) do list[#list + 1] = { it = it, n = n } end
     table.sort(list, function(x, y) if x.n ~= y.n then return x.n > y.n end return x.it < y.it end)
     section(rows, b.name or ("Encounter #" .. b.id), #list, table.concat(bits, " · "))
-    if #list == 0 then note(rows, "No loot seen yet.") end
     for _, x in ipairs(list) do
-      rows[#rows + 1] = anyItemEntry(x.it, nil, ("%d of %d · %s"):format(x.n, b.kills, pct(x.n / b.kills * 100)))
+      rows[#rows + 1] = anyItemEntry(x.it, nil, killRate(x.n, b.kills))
     end
   end
   return page
@@ -2458,9 +2475,11 @@ local function soonPage(_, state)
     for _ in pairs(p.removed or {}) do nPatch = nPatch + 1 end
   end
   local bosses = ns.Looted.Bosses()
+  local withLoot = 0
+  for _, b in ipairs(bosses) do if next(b.items) then withLoot = withLoot + 1 end end
   rows[#rows + 1] = { type = "filter", key = "soonview", value = view,
     options = { { key = "soon", label = "Coming soon" }, { key = "patch", label = "This patch", count = nPatch },
-      { key = "raid", label = "Raid loot", count = #bosses } },
+      { key = "raid", label = "Raid loot", count = withLoot } },
     onPick = function(k) ns.db.soonView = (k ~= "soon") and k or nil end }
   if view == "patch" then return patchRows(page, rows, d) end
   if view == "raid" then return raidRows(page, rows, bosses) end

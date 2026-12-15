@@ -3,6 +3,9 @@
 -- A kill counts when you loot the corpse, or when a mob you had tagged dies where you can see it (your target, the
 -- mouse, nameplates): Forever closes the combat log to addons, so a kill you neither see nor loot isn't counted.
 -- Opening a corpse again (skinning, a second look) and pickpocketing add nothing.
+-- Boss corpses also give the Raid loot view its items (ns.Finds.BossLoot): which NPC is which encounter's boss is
+-- learned from the boss frames during the fight (boss1..boss5) or the corpse you loot just after a kill having the
+-- encounter's name, and kept in ns.db.bossNpc[npcID] = encounterID.
 local _, ns = ...
 
 local U = ns.Util
@@ -10,6 +13,11 @@ local LT = {}
 ns.Looted = LT
 
 LT.SHARE_KILLS = 3   -- an NPC is shared (Finds export) from this many kills
+LT.RATE_KILLS = 5    -- a drop rate is shown as a percent from this many kills; fewer say only "1 of 1 kill"
+
+-- best chance first; chances from fewer than RATE_KILLS kills after all the others (1 of 1 isn't 100%)
+local function rank(n, kills) return (kills >= LT.RATE_KILLS and 2 or 1) + n / kills / 10 end
+LT.Rank = rank
 
 local counted = {}   -- this session: GUIDs counted as kills, "guid:item" counted as drops
 local done = {}      -- corpses whose loot window closed: a later window on them is skinning or the like
@@ -68,11 +76,48 @@ on("LOOT_CLOSED")
 on("UNIT_HEALTH")
 on("PLAYER_TARGET_CHANGED")
 on("UPDATE_MOUSEOVER_UNIT")
+on("INSTANCE_ENCOUNTER_ENGAGE_UNIT")
+on("ENCOUNTER_START")
+
+local BOSS_AFTER = 900   -- seconds after a kill its corpse can still be told by its name
+local bossCorpses = {}   -- this session: boss corpses already read
+
+local function bossNpcs()
+  ns.db.bossNpc = ns.db.bossNpc or {}
+  return ns.db.bossNpc
+end
+
+-- the boss frames during a fight: those NPCs are this encounter's
+local function readBossUnits()
+  local fight = ns.Finds and ns.Finds.Fight()
+  if not fight then return end
+  for i = 1, 5 do
+    local npc = npcOf(readable(UnitGUID, "boss" .. i))
+    if npc then bossNpcs()[npc] = fight.id end
+  end
+end
+
+-- the encounter of a corpse being looted, or nil
+local function encounterOf(guid, npc)
+  local known = bossNpcs()[npc]
+  if known then return known end
+  local last = ns.Finds and ns.Finds.LastKill()
+  if not (last and last.name and time() - last.at <= BOSS_AFTER) then return nil end
+  for _, unit in ipairs({ "target", "mouseover" }) do
+    if readable(UnitGUID, unit) == guid and readable(UnitName, unit) == last.name then
+      bossNpcs()[npc] = last.id
+      return last.id
+    end
+  end
+  return nil
+end
 
 local open = {}   -- the corpses in the loot window now
 frame:SetScript("OnEvent", function(_, event, unit)
   if not ns.db then return end
-  if event == "UNIT_HEALTH" then
+  if event == "INSTANCE_ENCOUNTER_ENGAGE_UNIT" or event == "ENCOUNTER_START" then
+    readBossUnits()
+  elseif event == "UNIT_HEALTH" then
     if unit == "target" or (type(unit) == "string" and unit:find("^nameplate")) then checkDead(unit) end
   elseif event == "PLAYER_TARGET_CHANGED" then
     checkDead("target")
@@ -87,6 +132,7 @@ frame:SetScript("OnEvent", function(_, event, unit)
     if type(n) ~= "number" then return end
     local target = readable(UnitGUID, "target")
     local alive = target and readable(UnitIsDead, "target") == false   -- pickpocketing
+    local boss = {}   -- boss corpses in this window: guid -> { encounter, items }
     for slot = 1, n do
       local link = readable(GetLootSlotLink, slot)
       local id = type(link) == "string" and tonumber(link:match("|Hitem:(%d+)") or "")
@@ -96,6 +142,13 @@ frame:SetScript("OnEvent", function(_, event, unit)
         if npcOf(guid) and not done[guid] and not (alive and guid == target) then
           open[guid] = true
           local npc = kill(guid)
+          if id and not bossCorpses[guid] then
+            local enc = boss[guid] and boss[guid].enc or encounterOf(guid, npc)
+            if enc then
+              boss[guid] = boss[guid] or { enc = enc, items = {} }
+              boss[guid].items[id] = (boss[guid].items[id] or 0) + 1
+            end
+          end
           if id then
             local key = guid .. ":" .. id
             if not counted[key] then
@@ -106,6 +159,10 @@ frame:SetScript("OnEvent", function(_, event, unit)
           end
         end
       end
+    end
+    for guid, b in pairs(boss) do
+      bossCorpses[guid] = true
+      if ns.Finds then ns.Finds.BossLoot(b.enc, b.items) end
     end
   end
 end)
@@ -127,7 +184,7 @@ function LT.ForItem(item)
     if n and n > 0 and (r.k or 0) > 0 then out[#out + 1] = { npc = npc, n = n, kills = r.k } end
   end
   table.sort(out, function(a, b)
-    local ra, rb = a.n / a.kills, b.n / b.kills
+    local ra, rb = rank(a.n, a.kills), rank(b.n, b.kills)
     if ra ~= rb then return ra > rb end
     return a.npc < b.npc
   end)
@@ -160,7 +217,7 @@ function LT.SharedForItem(item)
     end
     for _, list in pairs(byItem) do
       table.sort(list, function(a, b)
-        local ra, rb = a.n / a.kills, b.n / b.kills
+        local ra, rb = rank(a.n, a.kills), rank(b.n, b.kills)
         if ra ~= rb then return ra > rb end
         return a.npc < b.npc
       end)
@@ -212,7 +269,7 @@ function LT.BossesForItem(item)
     local n = b.items[item]
     if n and n > 0 then out[#out + 1] = { boss = b, n = n } end
   end
-  table.sort(out, function(a, b) return a.n / a.boss.kills > b.n / b.boss.kills end)
+  table.sort(out, function(a, b) return rank(a.n, a.boss.kills) > rank(b.n, b.boss.kills) end)
   return out
 end
 
