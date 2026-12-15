@@ -40,6 +40,7 @@ local function build()
   win.tabs:Add("prices", "Prices", I.prices)
   win.tabs:Add("crafters", "Crafters", I.crafters)
   win.tabs:Add("soon", "Coming soon", I.soon)
+  win.tabs:Add("writs", "Writs", I.writs)
   win.tabs:Add("settings", "Settings", I.settings)
   -- Notifications: the bell, its name and how many (in red)
   local bellTab = win.tabs:Add("notifs", "Notifications", I.bell)
@@ -73,7 +74,7 @@ local function build()
 
   -- tabs: Search (search + page) or Planner, built the first time it opens
   -- Bank: bags, bank and mail of every character, as last seen (a page of its own, built on first open)
-  local plannerView, bankView, settingsView, pricesView, charsView, notifsView, craftersView, soonView
+  local plannerView, bankView, settingsView, pricesView, charsView, notifsView, craftersView, soonView, writsView
   win.tabs.onSelect = function(key)
     win.welcome:SetShown(key == "welcome")
     local planner, bank, settings, prices = key == "planner", key == "bank", key == "settings", key == "prices"
@@ -110,6 +111,12 @@ local function build()
       soonView = ns.DetailView.Create(win.body)
       soonView:SetAllPoints(win.body)
       win.soon = soonView
+    end
+    local writs = key == "writs"
+    if writs and not writsView then
+      writsView = ns.DetailView.Create(win.body)
+      writsView:SetAllPoints(win.body)
+      win.writs = writsView
     end
     local notifs = key == "notifs"
     if notifs and not notifsView then
@@ -156,6 +163,12 @@ local function build()
         if soonView:IsCurrent("soon", 0) then soonView:Reload() else soonView:ShowPage("soon", 0) end
       end
     end
+    if writsView then
+      writsView:SetShown(writs)
+      if writs then
+        if writsView:IsCurrent("writs", 0) then writsView:Reload() else writsView:ShowPage("writs", 0) end
+      end
+    end
     if notifsView then
       notifsView:SetShown(notifs)
       if notifs then
@@ -198,7 +211,7 @@ local function build()
 
   -- where you left off: the tab, and the page the Search tab showed
   local tab = ns.char.tab
-  local TABS = { welcome = true, planner = true, bank = true, chars = true, prices = true, settings = true, soon = true }
+  local TABS = { welcome = true, planner = true, bank = true, chars = true, prices = true, settings = true, soon = true, writs = true }
   win.tabs:Select(TABS[tab] and tab or "search")
   local last = ns.char.lastPage
   if type(last) == "table" and last.kind and last.id then win.detail:ShowPage(last.kind, last.id) end

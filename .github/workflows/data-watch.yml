@@ -1,5 +1,5 @@
 # Every day: is there a newer WoW Forever client build on wago.tools than Data/Recipes.lua's? Then regenerate the
-# recipe data and the Coming soon data (Data/Soon.lua) for it and open a pull request that lists what changed, recipe by recipe. Nothing is merged or released
+# recipe data, the Coming soon data (Data/Soon.lua) and the writ data (Data/Writs.lua) for it and open a pull request that lists what changed, recipe by recipe. Nothing is merged or released
 # here: the pull request is tested in game first.
 name: Data watch
 
@@ -55,12 +55,17 @@ jobs:
         if: steps.watch.outputs.changed == 'true'
         run: python tools/gen_soon.py --build "${{ steps.watch.outputs.build }}" --db-toc "$DB_TOC" --forever-db "$FDB"
 
+      - name: Writ and crate data for the same build
+        if: steps.watch.outputs.changed == 'true'
+        run: python tools/gen_writs.py --build "${{ steps.watch.outputs.build }}"
+
       - name: Check the Lua
         if: steps.watch.outputs.changed == 'true'
         run: |
           sudo apt-get install -y -qq lua5.1 > /dev/null
           luac5.1 -p Data/Recipes.lua
           luac5.1 -p Data/Soon.lua
+          luac5.1 -p Data/Writs.lua
 
       - name: Open a pull request
         if: steps.watch.outputs.changed == 'true'
@@ -76,7 +81,7 @@ jobs:
           git config user.email "41898099+github-actions[bot]@users.noreply.github.com"
           git switch -c "$BRANCH"
           sed -i "s/^BUILD = \".*\"/BUILD = \"$BUILD\"/" tools/gen_recipes.py
-          git add Data/Recipes.lua Data/Soon.lua tools/gen_recipes.py
+          git add Data/Recipes.lua Data/Soon.lua Data/Writs.lua tools/gen_recipes.py
           git commit -q -m "Recipe data for client build $BUILD"
           git push -q origin "$BRANCH"
           {

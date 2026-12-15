@@ -26,6 +26,7 @@ ns.ICONS = {
   links = icon("INV_Scroll_03"),
   bug = icon("Spell_Nature_InsectSwarm"),
   soon = icon("INV_Misc_QuestionMark"),
+  writs = icon("INV_Scroll_05"),
   vendor = "Interface\\GossipFrame\\VendorGossipIcon",   -- the game's own vendor icon
   settings = icon("Trade_Engineering"),
 }
@@ -128,6 +129,7 @@ local function help()
   ns.Print("/db crafters  the Crafters tab: list yourself as a crafter, ask who crafts, requests, the fees you paid.")
   ns.Print("/db prices  the Prices tab: every item's AH price against its average, and how much is recorded.")
   ns.Print("/db soon  Coming soon: items in the game files nobody has seen in the game yet, and your finds to share.")
+  ns.Print("/db writs  the Writs tab: Craftsman's Writs you haven't done, and what fills each Waylaid Crate.")
   ns.Print("/db settings  the Settings tab (keys: Options, Keybindings, AddOns, Tome of Forever).")
   ns.Print("/db map clear  take TOF's pins off the world map (\"Show on map\" on a page puts them there).")
   ns.Print("/db minimap on|off  the minimap button (now: " .. ((ns.db.minimap and ns.db.minimap.hide) and "off" or "on") .. ").")
@@ -195,6 +197,9 @@ local function slash(msg)
     ns.UI.ShowSettings()
   elseif (cmd == "soon" or cmd == "finds") and (rest or "") == "" then
     ns.UI.ShowSoon()
+  elseif (cmd == "writs" or cmd == "crates") and (rest or "") == "" then
+    if cmd == "crates" then ns.db.writsView = "crates" end
+    ns.UI.ShowTab("writs")
   elseif cmd == "prices" then
     ns.UI.ShowPrices()
     local st = ns.Prices.Status()

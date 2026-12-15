@@ -35,6 +35,8 @@ local CARDS = {
     text = "Map pins, chat links, tooltips, the bell, guild sharing, AH prices." },
   { tab = "soon", icon = ns.ICONS.soon, title = "Coming soon",
     text = "Items in the game files that nobody has seen in the game yet. Share what you find." },
+  { tab = "writs", icon = ns.ICONS.writs, title = "Writs",
+    text = "Craftsman's Writs you haven't done, what they cost, and what fills each Waylaid Crate." },
   { link = W.LINKS, icon = ns.ICONS.links, title = "Updates",
     text = "New versions of Tome of Forever, on CurseForge and GitHub." },
   { bug = true, icon = ns.ICONS.bug, title = "Report a bug",

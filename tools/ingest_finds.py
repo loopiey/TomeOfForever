@@ -13,6 +13,7 @@ The line (Core/Finds.lua F.Export): "TOF1;b=<build>;v=<version>;" then records s
   i,<item>,<how>[,<n|o><id>:<count>/...]        e,<encounter>,<kills>,<name>,<item>:<count>/...[,<instance>]
   s,<item>,<copper each>,<n<npc>>               r,<item>,<name>          c,<recipe>,<item>:<n>/...[,<item>:<n>]
   d,<npc>,<kills>,<item>:<count>/...            (the player's own kills of that NPC and what the corpses had)
+  w,<quest>,<item>:<count>/...                  (what a Craftsman's Writ asks for, read from the quest log)
 """
 import argparse
 import json
@@ -88,6 +89,8 @@ def parse(text):
                 rec["vendors"][str(num(f[1]))] = {"price": num(f[2], 0, 10**9), "npc": npc}
             elif f[0] == "r":
                 rec["revealed"][str(num(f[1]))] = unquote(f[2])[:120]
+            elif f[0] == "w":
+                rec["writs"][str(num(f[1]))] = counts(f[2])
             elif f[0] == "c":
                 rec["recipes"][str(num(f[1]))] = {"reagents": counts(f[2]),
                                                   "out": counts(f[3]) if len(f) > 3 else {}, "build": head["build"]}
@@ -120,6 +123,7 @@ def merge_person(acc, rec):
         for k, v in e["items"].items():
             a["items"][k] = max(a["items"].get(k, 0), v)
     acc["vendors"].update(rec["vendors"])
+    acc["writs"].update(rec["writs"])
     acc["revealed"].update(rec["revealed"])
     for rid, e in rec["recipes"].items():
         if rid not in acc["recipes"] or e["build"] >= acc["recipes"][rid]["build"]:
@@ -127,7 +131,7 @@ def merge_person(acc, rec):
 
 
 def empty():
-    return {"items": {}, "bosses": {}, "vendors": {}, "revealed": {}, "recipes": {}, "drops": {}}
+    return {"items": {}, "bosses": {}, "vendors": {}, "revealed": {}, "recipes": {}, "drops": {}, "writs": {}}
 
 
 def add_up(people):
@@ -165,6 +169,11 @@ def add_up(people):
             a = out["revealed"].setdefault(iid, {"names": {}, "people": 0})
             a["people"] += 1
             a["names"][name] = a["names"].get(name, 0) + 1
+        for qid, e in rec["writs"].items():
+            key = json.dumps(e, sort_keys=True)
+            a = out["writs"].setdefault(qid, {})
+            v = a.setdefault(key, {"items": e, "people": 0})
+            v["people"] += 1
         for rid, e in rec["recipes"].items():
             key = json.dumps([e["reagents"], e["out"]], sort_keys=True)
             a = out["recipes"].setdefault(rid, {})
@@ -177,6 +186,9 @@ def add_up(people):
     for a in out["revealed"].values():
         names = a.pop("names")
         a["name"] = max(names, key=lambda n: (names[n], n))
+    for qid, vs in list(out["writs"].items()):   # the reading most people have
+        best = max(vs.values(), key=lambda v: (v["people"], json.dumps(v["items"], sort_keys=True)))
+        out["writs"][qid] = {"items": best["items"], "people": best["people"]}
     for rid, vs in list(out["recipes"].items()):   # the reading most people (then the newest build) have
         out["recipes"][rid] = max(vs.values(), key=lambda v: (v["people"], v["build"]))
     return out
@@ -194,7 +206,7 @@ def issues():
 
 
 def summary(head, rec):
-    bits = [f"{len(rec[k])} {k}" for k in ("items", "bosses", "vendors", "revealed", "recipes", "drops") if rec[k]]
+    bits = [f"{len(rec[k])} {k}" for k in ("items", "bosses", "vendors", "revealed", "recipes", "drops", "writs") if rec[k]]
     text = "Read: " + (", ".join(bits) or "nothing") + f" (game build {head['build']}, TOF {head['version']})."
     if head["bad"]:
         text += f" {head['bad']} part(s) couldn't be read and were skipped."
@@ -236,8 +248,8 @@ def main():
         json.dump(total, f, indent=1, sort_keys=True)
         f.write("\n")
     print(f"wrote {os.path.normpath(args.out)}: {total['people']} people, {len(total['items'])} items, "
-          f"{len(total['bosses'])} bosses, {len(total['vendors'])} vendors, {len(total['drops'])} NPCs' drops",
-          file=sys.stderr)
+          f"{len(total['bosses'])} bosses, {len(total['vendors'])} vendors, {len(total['drops'])} NPCs' drops, "
+          f"{len(total['writs'])} writs", file=sys.stderr)
 
 
 if __name__ == "__main__":

@@ -199,7 +199,7 @@ end
 -- what there is to share, by kind
 function F.Counts()
   local s = ns.db and ns.db.finds or {}
-  local n = { items = 0, bosses = 0, vendors = 0, revealed = 0, recipes = 0, drops = 0 }
+  local n = { items = 0, bosses = 0, vendors = 0, revealed = 0, recipes = 0, drops = 0, writs = 0 }
   for _ in pairs(s.items or {}) do n.items = n.items + 1 end
   for _ in pairs(s.bosses or {}) do n.bosses = n.bosses + 1 end
   for _ in pairs(ns.db and ns.db.vendorSeen or {}) do n.vendors = n.vendors + 1 end
@@ -208,7 +208,8 @@ function F.Counts()
   for _, r in pairs(ns.db and ns.db.looted or {}) do
     if (r.k or 0) >= ns.Looted.SHARE_KILLS and next(r.i or {}) then n.drops = n.drops + 1 end
   end
-  n.total = n.items + n.bosses + n.vendors + n.revealed + n.recipes + n.drops
+  for _ in pairs(ns.db and ns.db.writCounts or {}) do n.writs = n.writs + 1 end
+  n.total = n.items + n.bosses + n.vendors + n.revealed + n.recipes + n.drops + n.writs
   return n
 end
 
@@ -244,6 +245,10 @@ function F.Export()
     if type(v) == "table" and v.p then
       out[#out + 1] = ("s,%d,%d,%s"):format(id, math.floor(v.p + 0.5), v.npc and ("n" .. v.npc) or "")
     end
+  end
+  local wc = ns.db.writCounts or {}
+  for _, q in ipairs(sortedKeys(wc)) do
+    if next(wc[q]) then out[#out + 1] = ("w,%d,%s"):format(q, pairsText(wc[q])) end
   end
   local rv = ns.db.revealed or {}
   for _, id in ipairs(sortedKeys(rv)) do out[#out + 1] = "r," .. id .. "," .. esc(rv[id].name) end

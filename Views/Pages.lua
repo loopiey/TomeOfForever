@@ -2528,6 +2528,7 @@ local function soonPage(_, state)
   count(n.recipes, "recipe", "recipes")
   count(n.revealed, "revealed", "revealed")
   count(n.drops, "NPC's drops", "NPCs' drops")
+  count(n.writs, "writ", "writs")
   local copied = F.Copied()
   rows[#rows + 1] = { type = "entry", kind = "info", id = 0, name = "Share your finds", icon = ns.ICONS.links,
     detail = dim((#bits > 0 and table.concat(bits, ", ") or "nothing yet")
@@ -2586,8 +2587,209 @@ local function soonPage(_, state)
   return page
 end
 
+---------------------------------------------------------------------------------------------------------------------
+-- Writs tab: Craftsman's Writs (Core/Writs.lua) and Waylaid Crates
+---------------------------------------------------------------------------------------------------------------------
+function P.WritSort()
+  ns.db.writSort = ns.db.writSort or { key = "cost", desc = false }
+  return ns.db.writSort
+end
+function P.SetWritSort(key)
+  local s = P.WritSort()
+  if s.key == key then s.desc = not s.desc else s.key, s.desc = key, false end
+end
+
+local WRIT_FACTION = { Alliance = "Azeroth Commerce Authority", Horde = "Durotar Supply and Logistics" }
+local WRIT_PREFIX = "^Craftsman's Writ: "
+
+local function writRows(page, rows, state, match)
+  local WR, C = ns.Writs, ns.Theme.C
+  local me = ns.Inventory.Get()
+  local faction = me and WRIT_FACTION[me.faction]
+  page.subtitle = "Craftsman's Writs: once per character"
+  note(rows, ("A writ asks for crafted items; turn it in for %s reputation (Journeyman 175, Expert 225, Artisan 300) and a coin pouch. Each writ counts once per character. Buying the items works too.")
+    :format(faction or "Azeroth Commerce Authority or Durotar Supply and Logistics"))
+  if not (me and me.writsRead) then note(rows, "Reading which writs this character has done…") end
+
+  local status, skill, tier = state.writStatus or "todo", state.writSkill or "all", state.writTier or "all"
+  local list, skills, tiers = {}, {}, {}
+  local counts = { todo = 0, done = 0, all = 0 }
+  local unknown = false
+  for _, item in ipairs(WR.All()) do
+    local e = WR.Info(item)
+    if e and #e.needs > 0 then
+      local done = WR.Done(e.quest) == true
+      local name = (R.ItemName(item) or e.name or ("Item #" .. item)):gsub(WRIT_PREFIX, "")
+      local x = { e = e, done = done, name = name, skill = e.skill or "Other", tier = e.tier or 0 }
+      if match(name) then
+        counts.all = counts.all + 1
+        counts[done and "done" or "todo"] = counts[done and "done" or "todo"] + 1
+        if status == "all" or (status == "done") == done then
+          skills[x.skill] = (skills[x.skill] or 0) + 1
+          tiers[x.tier] = (tiers[x.tier] or 0) + 1
+          if (skill == "all" or skill == x.skill) and (tier == "all" or tier == x.tier) then list[#list + 1] = x end
+        end
+      end
+    end
+  end
+
+  rows[#rows + 1] = { type = "filter", key = "writstatus", value = status,
+    options = { { key = "todo", label = "Not done", count = counts.todo }, { key = "done", label = "Done", count = counts.done },
+      { key = "all", label = "All", count = counts.all } },
+    onPick = function(k) state.writStatus = k end }
+  local opts = { { key = "all", label = "All professions" } }
+  local names = {}
+  for k in pairs(skills) do names[#names + 1] = k end
+  table.sort(names)
+  for _, k in ipairs(names) do opts[#opts + 1] = { key = k, label = k, count = skills[k] } end
+  rows[#rows + 1] = { type = "filter", key = "writskill", value = skill, options = opts,
+    onPick = function(k) state.writSkill = k end }
+  local topts = { { key = "all", label = "All tiers" } }
+  for t = 1, 5 do
+    if tiers[t] then topts[#topts + 1] = { key = t, label = ns.Writs.TIER_NAME[t], count = tiers[t] } end
+  end
+  rows[#rows + 1] = { type = "filter", key = "writtier", value = tier, options = topts,
+    onPick = function(k) state.writTier = k end }
+
+  if #list == 0 then
+    note(rows, (status == "done" and "None done yet.") or (status == "todo" and counts.done > 0 and counts.todo == 0
+      and "All done on this character.") or "None.")
+    return page
+  end
+  local s = P.WritSort()
+  for _, x in ipairs(list) do
+    local e = x.e
+    x.cost = WR.Cost(e)
+    x.writ = R.AuctionPrice(e.item)
+    local npc = e.npcs[1]
+    x.npc = npc and D.Name("npc", npc) or ""
+    x.count = 0
+    for _, n in ipairs(e.needs) do
+      if n[2] then x.count = x.count + n[2] else unknown = true end
+    end
+  end
+  rows[#rows + 1] = { type = "sorthead", sort = s, onSort = P.SetWritSort,
+    labels = { name = "WRIT", detail = "PROFESSION", c1 = "ASKS FOR", c2 = "ITEMS COST", c3 = "WRIT ON AH", c4 = "REP", c5 = "TURN IN" },
+    keys = { name = "name", detail = "skill", c1 = "count", c2 = "cost", c3 = "writ", c4 = "rep", c5 = "npc" } }
+  sortBy(list, s, function(x)
+    if s.key == "skill" then return x.skill end
+    if s.key == "count" then return x.count end
+    if s.key == "cost" then return x.cost or math.huge end
+    if s.key == "writ" then return x.writ or math.huge end
+    if s.key == "rep" then return x.e.rep or 0 end
+    if s.key == "npc" then return x.npc end
+    return x.name
+  end)
+  for _, x in ipairs(list) do
+    local e = x.e
+    local bits = {}
+    for _, n in ipairs(e.needs) do bits[#bits + 1] = (n[2] and ("x" .. n[2]) or "x?") end
+    local one = #e.needs == 1
+    rows[#rows + 1] = { type = "entry", kind = "item", id = one and e.needs[1][1] or e.item, name = x.name,
+      detail = x.skill .. (x.tier > 0 and (" · " .. ns.Writs.TIER_NAME[x.tier]) or ""),
+      c1 = table.concat(bits, " "), c2 = money(x.cost), c3 = money(x.writ), c4 = e.rep and ("+" .. e.rep) or dim("—"),
+      c5 = x.npc ~= "" and x.npc or dim("—"),
+      tag = x.done and "Done" or nil, tagColor = x.done and { C.green[1], C.green[2], C.green[3] } or nil }
+  end
+  if unknown then
+    note(rows, "x?: the game files don't say how many. TOF reads it from your quest log while you hold the writ; Share your finds passes it on.")
+  end
+  return page
+end
+
+local function crateRows(page, rows, state, match)
+  local WR, C = ns.Writs, ns.Theme.C
+  local d = WR.Data()
+  page.subtitle = "Waylaid Crates: fill one, hand it in for Merchant's Favor"
+  local takers = {}
+  for _, npc in ipairs(WR.CrateTakers()) do
+    local n = D.Npc(npc)
+    if n and n.name then
+      local _, zone = D.MainZone("npc", npc)
+      takers[#takers + 1] = n.name .. (zone and (" (" .. zone .. ")") or "")
+    end
+  end
+  note(rows, "Waylaid Crates drop from mobs. Use one to read its label: it becomes one of these kinds. Fill it with one bundle, then hand the sealed crate in"
+    .. (#takers > 0 and (": " .. table.concat(takers, ", ")) or "") .. ".")
+  local unread = R.Have(d.waylaid)
+  local sealed = 0
+  for item in pairs(d.sealed) do sealed = sealed + R.Have(item) end
+  if unread > 0 or sealed > 0 then
+    local bits = {}
+    if unread > 0 then bits[#bits + 1] = unread .. " unread" end
+    if sealed > 0 then bits[#bits + 1] = sealed .. " sealed, ready to hand in" end
+    note(rows, "You have " .. table.concat(bits, ", ") .. ".", "good")
+  end
+
+  local tier, mine = state.crateTier or "all", state.crateMine == true
+  local all, tiers, owned = WR.Crates(), {}, 0
+  local list = {}
+  for _, c in ipairs(all) do
+    c.haveCrate = R.Have(c.item)
+    if c.haveCrate > 0 then owned = owned + 1 end
+    local hit = match(c.name)
+    if not hit then
+      for _, b in ipairs(c.bundles) do if match(R.ItemName(b.item)) then hit = true break end end
+    end
+    if hit and (not mine or c.haveCrate > 0) then
+      tiers[c.tier] = (tiers[c.tier] or 0) + 1
+      if tier == "all" or tier == c.tier then list[#list + 1] = c end
+    end
+  end
+  local topts = { { key = "all", label = "All tiers" } }
+  for t = 1, 5 do
+    if tiers[t] then topts[#topts + 1] = { key = t, label = WR.TIER_NAME[t], count = tiers[t] } end
+  end
+  rows[#rows + 1] = { type = "filter", key = "cratetier", value = tier, options = topts,
+    onPick = function(k) state.crateTier = k end }
+  rows[#rows + 1] = { type = "filter", key = "setting", label = "Crates", value = mine and "mine" or "all",
+    options = { { key = "all", label = "Every kind" }, { key = "mine", label = "Yours", count = owned } },
+    onPick = function(k) state.crateMine = k == "mine" end }
+  if #list == 0 then note(rows, mine and "You have no labeled crates." or "None.") return page end
+
+  local green = { C.green[1], C.green[2], C.green[3] }
+  for _, c in ipairs(list) do
+    local hint = WR.TIER_NAME[c.tier] .. (c.quality == 2 and " · crafted" or "")
+    if c.haveCrate > 0 then hint = hint .. " · you have " .. c.haveCrate end
+    section(rows, c.name, nil, hint)
+    for _, b in ipairs(c.bundles) do
+      local e = anyItemEntry(b.item)
+      e.lead = tostring(b.count)
+      e.c1 = b.have > 0 and ("have " .. b.have) or dim("have 0")
+      e.num = money(b.cost)
+      if b.have >= b.count then e.tag, e.tagColor = "Ready", green
+      elseif b == c.cheapest then e.tag, e.tagGold = "Cheapest", true end
+      rows[#rows + 1] = e
+    end
+  end
+  return page
+end
+
+local function writsPage(_, state)
+  state = state or {}
+  local WR = ns.Writs
+  local page = { kind = "writs", id = 0, title = "Writs", titleHex = "e6e8ec", rows = {}, noShare = true,
+    iconTexture = ns.ICONS.writs }
+  local rows = page.rows
+  local d = WR.Data()
+  if not d then note(rows, "The writ data isn't installed.", "warn") return page end
+  local view = ns.db.writsView or "writs"
+  local nCrates = 0
+  for _ in pairs(d.crates) do nCrates = nCrates + 1 end
+  rows[#rows + 1] = { type = "filter", key = "writsview", value = view,
+    options = { { key = "writs", label = "Craftsman's Writs", count = #WR.All() },
+      { key = "crates", label = "Waylaid Crates", count = nCrates } },
+    onPick = function(k) ns.db.writsView = (k ~= "writs") and k or nil end }
+  page.search = { text = state.writSearch, onChange = function(t) state.writSearch = t end }
+  local want = (state.writSearch or ""):lower()
+  local function match(name) return want == "" or (name ~= nil and name:lower():find(want, 1, true) ~= nil) end
+  if view == "crates" then return crateRows(page, rows, state, match) end
+  return writRows(page, rows, state, match)
+end
+
 local BUILDERS = { item = itemPage, npc = npcPage, object = objectPage, quest = questPage, bank = bankPage, prices = pricesPage,
-  settings = settingsPage, chars = charsPage, notifs = notifsPage, crafters = craftersPage, soon = soonPage }
+  settings = settingsPage, chars = charsPage, notifs = notifsPage, crafters = craftersPage, soon = soonPage,
+  writs = writsPage }
 
 -- state: per page view state (craft tree open/closed, chosen recipe); kept by the view
 function P.Build(kind, id, state)

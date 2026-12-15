@@ -28,6 +28,7 @@ Data\Recipes.lua
 Data\Wings.lua
 Data\Soon.lua
 Data\Shared.lua
+Data\Writs.lua
 Core\Recipes.lua
 Core\Inventory.lua
 Core\Mailbox.lua
@@ -46,6 +47,7 @@ Core\Crafting.lua
 Core\Pins.lua
 Core\Soon.lua
 Core\Looted.lua
+Core\Writs.lua
 Core\Finds.lua
 Core\API.lua
 

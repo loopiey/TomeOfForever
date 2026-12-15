@@ -33,6 +33,32 @@ for _, name in ipairs({ "GOALS_CHANGED", "INVENTORY_CHANGED", "KNOWN_CHANGED" })
   ns.Listen(name, function() stale = true end)
 end
 
+-- a Craftsman's Writ: done by you, and which of your characters still can; a Waylaid Crate kind: its cheapest fill
+local function writLines(out, id)
+  local WR = ns.Writs
+  local e = WR and WR.Info(id)
+  if e then
+    local done = WR.Done(e.quest)
+    if done ~= nil then out[#out + 1] = { "Writ", done and "done on this character" or "not done on this character" } end
+    local alts = WR.AltsNotDone(e.quest)
+    if #alts > 0 then
+      local bits = {}
+      for i = 1, math.min(#alts, MAX_ALTS) do
+        local hex = U.ClassHex(alts[i].class)
+        bits[#bits + 1] = hex and U.Color(hex, alts[i].name) or alts[i].name
+      end
+      if #alts > MAX_ALTS then bits[#bits + 1] = "+" .. (#alts - MAX_ALTS) end
+      out[#out + 1] = { "Not done on", table.concat(bits, ", ") }
+    end
+    return
+  end
+  local c = WR and WR.Crate(id)
+  if c and c.cheapest then
+    local b = c.cheapest
+    out[#out + 1] = { "Cheapest fill", ("%d %s · %s"):format(b.count, R.ItemName(b.item) or ("#" .. b.item), R.Money(b.cost)) }
+  end
+end
+
 -- the lines for an item: { { label, value }, ... }
 function TT.Lines(id)
   local out = {}
@@ -64,6 +90,7 @@ function TT.Lines(id)
   end
   local price, count = R.VendorOffer(id)
   if price then out[#out + 1] = { "Vendors sell it for", R.Money(price) .. (count > 1 and (" / " .. count) or "") } end
+  writLines(out, id)
   return out
 end
 
