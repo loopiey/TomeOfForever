@@ -2620,7 +2620,7 @@ local function writRows(page, rows, state, match)
     if e and #e.needs > 0 then
       local done = WR.Done(e.quest) == true
       local name = (R.ItemName(item) or e.name or ("Item #" .. item)):gsub(WRIT_PREFIX, "")
-      local x = { e = e, done = done, name = name, skill = e.skill or "Other", tier = e.tier or 0 }
+      local x = { id = item, e = e, done = done, name = name, skill = e.skill or "Other", tier = e.tier or 0 }
       if match(name) then
         counts.all = counts.all + 1
         counts[done and "done" or "todo"] = counts[done and "done" or "todo"] + 1
