@@ -1012,13 +1012,13 @@ local function questPage(id)
     section(rows, "Objectives")
     if type(text) == "table" then for _, line in ipairs(text) do note(rows, line) end end
     for _, o in ipairs(obj[1] or {}) do
-      local e = npcEntry(o[1], "Kill", o[3] and ("x" .. o[3]) or nil); if e then rows[#rows + 1] = e end
+      local e = npcEntry(o[1], "Kill"); if e then rows[#rows + 1] = e end
     end
     for _, o in ipairs(obj[2] or {}) do
-      local e = objectEntry(o[1], "Use", o[3] and ("x" .. o[3]) or nil); if e then rows[#rows + 1] = e end
+      local e = objectEntry(o[1], "Use"); if e then rows[#rows + 1] = e end
     end
     for _, o in ipairs(obj[3] or {}) do
-      local e = itemEntry(o[1], "Collect", o[3] and ("x" .. o[3]) or nil); if e then rows[#rows + 1] = e end
+      local e = itemEntry(o[1], "Collect"); if e then rows[#rows + 1] = e end
     end
   end
 

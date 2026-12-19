@@ -304,12 +304,12 @@ local function questSet(id)
   local obj = q.objectives or {}
   for _, o in ipairs(obj[1] or {}) do
     local e = entity(set, "npc", o[1], npcType(o[1]), 60)
-    e.lines[#e.lines + 1] = "Objective" .. (o[3] and (": x" .. o[3]) or "")
+    e.lines[#e.lines + 1] = "Objective"
     addSpawns(set, e)
   end
   for _, o in ipairs(obj[2] or {}) do
     local e = entity(set, "object", o[1], "object", 60)
-    e.lines[#e.lines + 1] = "Objective" .. (o[3] and (": use x" .. o[3]) or "")
+    e.lines[#e.lines + 1] = "Objective"
     addSpawns(set, e)
   end
   for _, o in ipairs(obj[3] or {}) do   -- items to collect: where they drop
