@@ -10,13 +10,11 @@ local C = T.C
 local WIDTH, LINE_H, MAX_REAGENTS = 240, 18, 6
 local tracker
 
--- the counter's color: red at none, gold halfway, green when you have them all
+-- the counter's color: red at none to gold almost there; green only when you have them all
 local function lerp(a, b, t) return { a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t } end
 local function progressColor(have, want)
   if want <= 0 or have >= want then return C.green end
-  local t = math.max(0, have / want)
-  if t < 0.5 then return lerp(C.red, C.accent, t * 2) end
-  return lerp(C.accent, C.green, (t - 0.5) * 2)
+  return lerp(C.red, C.accent, math.max(0, have / want))
 end
 
 local function settings()

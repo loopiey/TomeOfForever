@@ -979,6 +979,51 @@ local function objectPage(id)
   return page
 end
 
+-- the objectives of a quest you hold, as the quest log has them; empty when it isn't in your log
+local function questLogObjectives(quest)
+  local get = C_QuestLog and C_QuestLog.GetQuestObjectives
+  if not get then return {} end
+  local ok, list = pcall(get, quest)
+  return (ok and type(list) == "table") and list or {}
+end
+
+-- "4 Large Brilliant Shards" / "a Libram of Focus" in the objective text -> 4 / 1
+local function countInText(text, name)
+  text, name = text:lower(), name:lower()
+  local tries = { name }
+  if #name > 5 then tries[2], tries[3] = name:sub(1, -2), name:sub(1, -3) end
+  for _, n in ipairs(tries) do
+    local s = text:find(n, 1, true)
+    while s do
+      local before = text:sub(1, s - 1)
+      local num = before:match("(%d+)%s+$")
+      if num then return tonumber(num) end
+      if before:match("%f[%a]an?%s+$") or before:match("%f[%a]the%s+$") then return 1 end
+      s = text:find(n, s + 1, true)
+    end
+  end
+  return nil
+end
+
+-- how many an objective asks for, and how many you have when the quest log says: need, have (nil, nil: unknown)
+local function objectiveCount(log, said, name)
+  if type(name) ~= "string" then return nil end
+  local lname = name:lower()
+  for _, o in ipairs(log) do
+    local t = type(o) == "table" and o.text
+    if type(t) == "string" and U.Readable(t) and t:lower():find(lname, 1, true) then
+      local have = U.Readable(o.numFulfilled) and o.numFulfilled or nil
+      local need = U.Readable(o.numRequired) and o.numRequired or nil
+      if type(need) ~= "number" or type(have) ~= "number" then
+        local h, n = t:match("(%d+)%s*/%s*(%d+)")
+        have, need = tonumber(h), tonumber(n)
+      end
+      if need then return need, have end
+    end
+  end
+  return countInText(said, name), nil
+end
+
 local function questPage(id)
   local q = D.Quest(id)
   if not q then return nil end
@@ -1009,17 +1054,26 @@ local function questPage(id)
   local obj = q.objectives or {}
   local hasObj = (type(text) == "table" and #text > 0) or obj[1] or obj[2] or obj[3]
   if hasObj then
+    local said = type(text) == "table" and table.concat(text, " ") or ""
+    local log = questLogObjectives(id)
+    local found, all = {}, true
+    local function add(e, kind, oid)
+      if not e then return end
+      local need, have = objectiveCount(log, said, e.name)
+      if kind == "item" and need and not have then have = R.Have(oid) end
+      if need and have then
+        local C = ns.Theme.C
+        e.num = U.Color((have >= need and C.green or C.accent).hex, ("%d/%d"):format(have, need))
+      elseif need then e.num = "x" .. need
+      else all = false end
+      found[#found + 1] = e
+    end
+    for _, o in ipairs(obj[1] or {}) do add(npcEntry(o[1], "Kill"), "npc", o[1]) end
+    for _, o in ipairs(obj[2] or {}) do add(objectEntry(o[1], "Use"), "object", o[1]) end
+    for _, o in ipairs(obj[3] or {}) do add(itemEntry(o[1], "Collect"), "item", o[1]) end
     section(rows, "Objectives")
-    if type(text) == "table" then for _, line in ipairs(text) do note(rows, line) end end
-    for _, o in ipairs(obj[1] or {}) do
-      local e = npcEntry(o[1], "Kill"); if e then rows[#rows + 1] = e end
-    end
-    for _, o in ipairs(obj[2] or {}) do
-      local e = objectEntry(o[1], "Use"); if e then rows[#rows + 1] = e end
-    end
-    for _, o in ipairs(obj[3] or {}) do
-      local e = itemEntry(o[1], "Collect"); if e then rows[#rows + 1] = e end
-    end
+    if (#found == 0 or not all) and type(text) == "table" then for _, line in ipairs(text) do note(rows, line) end end
+    for _, e in ipairs(found) do rows[#rows + 1] = e end
   end
 
   if I.reverseReady then

@@ -1085,6 +1085,18 @@ function V.Create(parent)
 
   -- bags change what you have; only pages with a craft tree show it
   ns.On("BAG_UPDATE_DELAYED", function() if page and (page.tree or page.kind == "bank") then f:Reload() end end)
+  -- a quest page counts what your quest log and bags have of its objectives
+  local questQueued = false
+  local function questChanged()
+    if questQueued or not (page and page.kind == "quest" and f:IsVisible()) then return end
+    questQueued = true
+    C_Timer.After(0.5, function()
+      questQueued = false
+      if page and page.kind == "quest" and f:IsVisible() then f:Reload() end
+    end)
+  end
+  ns.On("QUEST_LOG_UPDATE", questChanged)
+  ns.On("BAG_UPDATE_DELAYED", questChanged)
   ns.Listen("INVENTORY_CHANGED", function()
     if page and (page.tree or page.kind == "bank" or page.kind == "chars") then f:Reload() end
   end)
