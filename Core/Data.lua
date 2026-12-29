@@ -1,6 +1,12 @@
 -- Read-only access to the database addon (items, NPCs, objects, quests). Never writes to it or its saved data.
 -- Field names come from the database's public schema (contract 4); every read goes through Entity.Get / GetAll.
-local _, ns = ...
+local addonName, ns = ...
+
+if GetLibQuestieDB then
+  ns.LibQuestieDB = GetLibQuestieDB(6, addonName)   -- nil if refused; the database addon tells the player why
+else
+  ns.LibQuestieDB = _G.LibQuestieDB                 -- a database addon from before 1.1.12
+end
 
 local D = {}
 ns.Data = D
@@ -11,7 +17,7 @@ local DB = {}                 -- kind -> entity
 D.KINDS = { "item", "npc", "object", "quest" }
 
 function D.Init()
-  Q = _G.LibQuestieDB
+  Q = ns.LibQuestieDB
   if not Q or not Q.RequireContract then return false, "TOF's database addon is not loaded." end
   local ok, msg = Q.RequireContract(CONTRACT)
   if not ok then return false, msg end
