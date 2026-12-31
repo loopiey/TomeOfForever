@@ -35,13 +35,13 @@ tick = function()
     if not ok then
       table.remove(jobs, i)
       byKey[job.key] = nil
-      geterrorhandler()(err)
+      ns.Error(err, job.key)
     elseif coroutine.status(job.co) == "dead" then
       table.remove(jobs, i)
       byKey[job.key] = nil
       for k = 1, #job.done do
         local okCb, errCb = pcall(job.done[k])
-        if not okCb then geterrorhandler()(errCb) end
+        if not okCb then ns.Error(errCb, job.key) end
       end
     else
       i = i + 1

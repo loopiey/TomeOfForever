@@ -156,7 +156,10 @@ function U.WhenItemLoaded(id, fn)
     item:ContinueOnItemLoad(function()
       local cbs = waiting[id]
       waiting[id] = nil
-      if cbs then for i = 1, #cbs do cbs[i](id) end end
+      for i = 1, #(cbs or {}) do
+        local ok, err = pcall(cbs[i], id)
+        if not ok then ns.Error(err, "item " .. id) end
+      end
     end)
   elseif C_Item and C_Item.RequestLoadItemDataByID then
     C_Item.RequestLoadItemDataByID(id)
@@ -169,7 +172,10 @@ ns.On("GET_ITEM_INFO_RECEIVED", function(_, id, ok)
   waiting[id] = nil
   -- a failed load still answers (callers keep a plain name); marked, so nobody asks for it again
   if ok == false then unloadable[id] = true end
-  for i = 1, #cbs do cbs[i](id) end
+  for i = 1, #cbs do
+    local okCb, err = pcall(cbs[i], id)
+    if not okCb then ns.Error(err, "item " .. id) end
+  end
 end)
 
 local QUALITY_HEX = { [0] = "9d9d9d", "ffffff", "1eff00", "0070dd", "a335ee", "ff8000", "e6cc80", "00ccff" }

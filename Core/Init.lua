@@ -56,6 +56,34 @@ end
 local eventFrame = CreateFrame("Frame")
 local listeners = {}
 
+-- Errors are kept (ns.db.errors, newest first, the same message counted once) because the game may not show Lua
+-- errors: /db errors lists them, and chat says so once a session.
+local MAX_ERRORS = 20
+local toldError = false
+function ns.Error(err, where)
+  local msg = tostring(err):sub(1, 500)
+  local db = ns.db
+  if type(db) == "table" then
+    db.errors = db.errors or {}
+    local list, now, found = db.errors, time(), nil
+    for i, e in ipairs(list) do if e.msg == msg then found = table.remove(list, i) break end end
+    if found then
+      found.n, found.last = found.n + 1, now
+      table.insert(list, 1, found)
+    else
+      local _, build = GetBuildInfo()
+      table.insert(list, 1, { msg = msg, where = where and tostring(where) or nil, n = 1, first = now, last = now,
+        version = ns.VERSION, build = build })
+      while #list > MAX_ERRORS do table.remove(list) end
+    end
+    if not toldError and ns.Print then
+      toldError = true
+      ns.Print("an error happened: /db errors shows it.")
+    end
+  end
+  geterrorhandler()(err)
+end
+
 function ns.On(event, fn)
   local list = listeners[event]
   if not list then
@@ -71,7 +99,7 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
   if not list then return end
   for i = 1, #list do
     local ok, err = pcall(list[i], event, ...)
-    if not ok then geterrorhandler()(err) end
+    if not ok then ns.Error(err, event) end
   end
 end)
 
@@ -86,7 +114,7 @@ function ns.Fire(name, ...)
   if not list then return end
   for i = 1, #list do   -- one listener failing doesn't stop the others
     local ok, err = pcall(list[i], ...)
-    if not ok then geterrorhandler()(err) end
+    if not ok then ns.Error(err, name) end
   end
 end
 
@@ -135,6 +163,22 @@ local function help()
   ns.Print("/db minimap on|off  the minimap button (now: " .. ((ns.db.minimap and ns.db.minimap.hide) and "off" or "on") .. ").")
   ns.Print("/db answer on|off  the \"Answer with " .. ns.SHORT .. "\" entry when you right-click a name in chat (now: "
     .. (ns.db.answerMenu and "on" or "off") .. ").")
+  ns.Print("/db errors  the errors TOF ran into (for a bug report).  /db errors clear  forgets them.")
+end
+
+local function showErrors(rest)
+  if (rest or ""):lower() == "clear" then
+    ns.db.errors = nil
+    ns.Print("errors cleared.")
+    return
+  end
+  local list = ns.db.errors or {}
+  if #list == 0 then ns.Print("no errors.") return end
+  for i, e in ipairs(list) do
+    ns.Print(("%d. %s x%d, %s, TOF %s, build %s"):format(i, date("%d %b %H:%M", e.last), e.n, e.where or "?",
+      tostring(e.version), tostring(e.build)))
+    DEFAULT_CHAT_FRAME:AddMessage("   " .. e.msg)
+  end
 end
 
 -- /db with a link opens that page: shift-click an item (or quest, NPC...) into the box after /db
@@ -222,6 +266,8 @@ local function slash(msg)
     end
     ns.Print("minimap button: " .. ((ns.db.minimap and ns.db.minimap.hide) and "off" or "on")
       .. " (" .. ns.MinimapButton.Status() .. ")")
+  elseif cmd == "errors" or cmd == "error" then
+    showErrors(rest)
   elseif cmd == "answer" then
     local v = (rest or ""):lower()
     if v == "on" or v == "off" then

@@ -972,7 +972,14 @@ function V.Create(parent)
 
   -- reloaded: this call is the follow-up once data arrived; it never waits again
   local function load(kind, id, keepOffset, reloaded)
-    page = P.Build(kind, id, stateFor(kind, id))
+    local built, made = pcall(P.Build, kind, id, stateFor(kind, id))
+    if built then
+      page = made
+    else
+      ns.Error(made, "page " .. kind)
+      page = { kind = kind, id = id, title = "Couldn't show this page", titleHex = "e6e8ec", subtitle = kind .. " #" .. id,
+        noShare = true, rows = { { type = "note", text = tostring(made), tone = "warn" } } }
+    end
     f.colWidths = columnWidths(page and page.rows or {}, drawnWidth)
     if not page then
       page = { kind = kind, id = id, title = "Not found", titleHex = "e6e8ec", subtitle = kind .. " #" .. id,
