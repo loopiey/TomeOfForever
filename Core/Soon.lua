@@ -68,7 +68,7 @@ end
 
 local function held(id)
   for _, rec in pairs(ns.db and ns.db.inventory or {}) do
-    for _, place in ipairs(ns.Inventory.PLACES) do
+    for _, place in ipairs(ns.Inventory.HELD) do
       if rec[place] and (rec[place][id] or 0) > 0 then return true end
     end
   end

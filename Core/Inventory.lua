@@ -1,5 +1,6 @@
 -- What every character of the account carries: bags, bank and mailbox, saved when you last saw them (bags when they
--- change, the bank while it is open, the mailbox while it is open). Have = bags + bank + mail of this character.
+-- change, the bank while it is open, the mailbox while it is open) and what each wears. Have = bags + bank + mail of
+-- this character (the client counts what it wears with the bags); alts add theirs, worn gear included.
 -- Read from events only; nothing runs in the background.
 local _, ns = ...
 
@@ -8,6 +9,7 @@ local INV = {}
 ns.Inventory = INV
 
 INV.PLACES = { "bags", "bank", "mail" }
+INV.HELD = { "bags", "bank", "mail", "worn" }   -- PLACES and the gear worn: counted as owned, never offered for sale
 INV.LABEL = { bags = "Bags", bank = "Bank", mail = "Mail" }
 
 local me                      -- this character's record
@@ -176,6 +178,16 @@ local function saveBags()
   me.bags, me.bagsTime = readBags(bagIDs()), time()
 end
 
+local function saveWorn()
+  if not me then return end
+  local worn = {}
+  for slot = 1, 19 do
+    local id = GetInventoryItemID("player", slot)
+    if type(id) == "number" and U.Readable(id) then worn[id] = (worn[id] or 0) + 1 end
+  end
+  me.worn = worn
+end
+
 -- A bank whose slots read 0 isn't loaded yet (the bank frame opens before its contents arrive): keep the last copy
 -- rather than save it as empty. Its contents arriving fire the bag events that save it again.
 local function saveBank()
@@ -238,6 +250,8 @@ ns.Listen("LOADED", function()
   ns.On("PLAYER_ENTERING_WORLD", dropKeyring)
 
   ns.On("PLAYER_ENTERING_WORLD", saveBags)
+  ns.On("PLAYER_ENTERING_WORLD", saveWorn)
+  ns.On("PLAYER_EQUIPMENT_CHANGED", saveWorn)
   ns.On("BAG_UPDATE_DELAYED", function()
     saveBags()
     if bankOpen then saveBank() end
@@ -280,7 +294,7 @@ function INV.Alts(itemID)
   for k, rec in pairs(ns.db and ns.db.inventory or {}) do
     if k ~= INV.me then
       local n = 0
-      for _, place in ipairs(INV.PLACES) do n = n + (rec[place] and rec[place][itemID] or 0) end
+      for _, place in ipairs(INV.HELD) do n = n + (rec[place] and rec[place][itemID] or 0) end
       if n > 0 then out[#out + 1] = { name = rec.name or k, realm = rec.realm, count = n, class = rec.class } end
     end
   end
