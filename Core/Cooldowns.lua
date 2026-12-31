@@ -41,7 +41,7 @@ end
 
 local WRAP = 4294967.296
 
--- note when each is ready: 0 = ready now, else the time()
+-- note when each is ready: the time() it is or got ready
 function CD.Read()
   if InCombatLockdown and InCombatLockdown() then return end
   local rec = ns.Inventory.Get()
@@ -62,8 +62,9 @@ function CD.Read()
         left = start + duration - clock
       end
       local old = rec.cooldowns[rid]
-      -- ready: keep the time it got ready, so it is told once
-      local at = left > 0 and math.floor(now + left) or ((old and old <= now) and old or 0)
+      -- ready: the time it got ready (else first seen ready), so each time it gets ready is its own notice: told once,
+      -- and a dismissed one doesn't hide the next
+      local at = left > 0 and math.floor(now + left) or ((old and old > 0 and old <= now) and old or now)
       if old == nil or math.abs(old - at) > 2 then changed = true end   -- a second's drift between reads isn't a change
       rec.cooldowns[rid] = at
     end
