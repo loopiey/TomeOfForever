@@ -19,14 +19,21 @@ local function spellCooldown(id)
   if GetSpellCooldown then return GetSpellCooldown(id) end
 end
 
--- this character's known recipes that have a cooldown (a handful), found again when it learns recipes
+-- this character's recipes that have a cooldown (a handful): the ones its profession window showed, and the ones the
+-- game says it knows (no window needed); found again at login and when it learns recipes
 local cached
+local function knows(rid)
+  local fn = IsPlayerSpell or IsSpellKnown
+  if not fn then return false end
+  local ok, v = pcall(fn, rid)
+  return ok and v == true
+end
 local function known()
   if not cached then
     cached = {}
-    for rid in pairs(ns.char and ns.char.known or {}) do
-      local rec = R.Get(rid)
-      if rec and rec.cd then cached[#cached + 1] = rid end
+    local mine = ns.char and ns.char.known or {}
+    for rid, rec in pairs(R.Data().recipes) do
+      if rec.cd and (mine[rid] or knows(rid)) then cached[#cached + 1] = rid end
     end
   end
   return cached
@@ -54,8 +61,9 @@ function CD.Read()
         if start > clock then start = start - WRAP end
         left = start + duration - clock
       end
-      local at = left > 0 and math.floor(now + left) or 0
       local old = rec.cooldowns[rid]
+      -- ready: keep the time it got ready, so it is told once
+      local at = left > 0 and math.floor(now + left) or ((old and old <= now) and old or 0)
       if old == nil or math.abs(old - at) > 2 then changed = true end   -- a second's drift between reads isn't a change
       rec.cooldowns[rid] = at
     end
@@ -71,7 +79,12 @@ ns.Listen("LOADED", function()
       if at - now > 30 * 86400 then rec.cooldowns[rid] = math.floor(at - WRAP) end
     end
   end
-  ns.On("PLAYER_ENTERING_WORLD", CD.Read)
+  ns.On("PLAYER_ENTERING_WORLD", function()
+    cached = nil
+    CD.Read()
+    if C_Timer then C_Timer.After(5, CD.Announce) end
+  end)
+  ns.Listen("COOLDOWNS_CHANGED", function() CD.Announce() end)
   ns.On("SPELL_UPDATE_COOLDOWN", CD.Read)
   ns.On("TRADE_SKILL_SHOW", CD.Read)
   ns.Listen("KNOWN_CHANGED", function() cached = nil; CD.Read() end)
@@ -100,4 +113,48 @@ function CD.Ready()
     end
   end
   return out
+end
+
+-- Told once in chat and on screen when it gets ready, for every character: the ones that got ready while you were away
+-- a moment after login, the next one by a timer. Cooldowns under ANNOUNCE_MIN (the hourly transmutes) only count on
+-- the bell. ns.db.cooldownTold[character:name] = the time it got ready.
+local ANNOUNCE_MIN = 20 * 3600
+local timer
+
+local function groupName(rec, rid)
+  return (rec.name or ""):find("^Transmute") and "Transmute" or (rec.name or ("Recipe " .. rid))
+end
+
+function CD.Announce()
+  if timer then timer:Cancel(); timer = nil end
+  if not (CD.Enabled() and ns.db) then return end
+  ns.db.cooldownTold = ns.db.cooldownTold or {}
+  local told, now, nextAt, live = ns.db.cooldownTold, time(), nil, {}
+  for _, c in ipairs(ns.Inventory.Characters()) do
+    local groups = {}
+    for rid, at in pairs(c.record.cooldowns or {}) do
+      local rec = R.Get(rid)
+      if rec and (rec.cd or 0) >= ANNOUNCE_MIN then
+        local name = groupName(rec, rid)
+        if not groups[name] or at > groups[name] then groups[name] = at end
+      end
+    end
+    for name, at in pairs(groups) do
+      local id = tostring(c.key) .. ":" .. name
+      live[id] = true
+      if at > now then
+        if not nextAt or at < nextAt then nextAt = at end
+      elseif told[id] ~= at then
+        told[id] = at
+        local hex = U.ClassHex(c.class)
+        local text = name .. " ready on " .. (hex and U.Color(hex, c.name) or tostring(c.name)) .. "."
+        ns.Print(text)
+        if UIErrorsFrame and UIErrorsFrame.AddMessage then UIErrorsFrame:AddMessage(text, 0.38, 0.82, 0.44) end
+      end
+    end
+  end
+  for id in pairs(told) do if not live[id] then told[id] = nil end end
+  if nextAt and C_Timer and C_Timer.NewTimer then
+    timer = C_Timer.NewTimer(math.min(nextAt - now + 1, 86400), CD.Announce)
+  end
 end

@@ -432,8 +432,9 @@ ns.Listen("LOADED", function()
   ns.On("PLAYER_ENTERING_WORLD", function(_, initial)
     wakeForCooldowns()
     if not (initial and N.LoginChat()) then return end
-    for i, r in ipairs(N.List()) do
-      if i <= 8 then ns.Print(r.text) end
+    local n = 0
+    for _, r in ipairs(N.List()) do   -- profession cooldowns: Core/Cooldowns.lua tells them
+      if r.kind ~= "cooldowns" and n < 8 then n = n + 1; ns.Print(r.text) end
     end
   end)
 end)
